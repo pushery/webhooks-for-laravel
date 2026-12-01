@@ -87,7 +87,8 @@
                                 trans_choice('webhooks::dashboard.a11y.hour_summary.failed', $failed, ['count' => $failed]),
                             ]) }}"
                             title="{{ __('webhooks::dashboard.activity.bar_title', ['hour' => $hour, 'total' => $total]) }}"
-                            wire:key="hour-{{ $row->bucket }}"
+                            {{-- The moment of the bucket, not its text: the database writes the text in the zone of its session. --}}
+                            wire:key="hour-{{ \Illuminate\Support\Carbon::parse((string) $row->bucket)->getTimestamp() }}"
                         >
                             <div class="flex h-full flex-col justify-end">
                                 <div class="flex w-full flex-col-reverse overflow-hidden rounded-t-[var(--radius-wk-sm)]" style="height: {{ max($barHeight, $total > 0 ? 2 : 0) }}%;">

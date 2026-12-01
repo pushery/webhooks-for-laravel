@@ -77,17 +77,27 @@ final class DashboardTimezone
     }
 
     /**
-     * Move a timestamp into the display zone, or hand it back untouched when there is none.
+     * Move a timestamp into the display zone, or into app.timezone when there is none.
      *
      * Every dashboard surface that renders a timestamp goes through here — not just the drawer.
      * Two columns of one screen showing two different clocks would be worse than one clock that
      * is not the reader's, because the reader has no way to know it is happening.
+     *
+     * Without a display zone the value still moves into app.timezone. A model's timestamps are
+     * there already, but PostgreSQL hands a bucket of the rollup view back in the zone of the
+     * database session, as an offset, and the panels that read the view would show that clock.
      */
     public static function apply(CarbonInterface $at): CarbonInterface
     {
-        $zone = self::current();
+        return $at->setTimezone(self::current() ?? self::applicationZone());
+    }
 
-        return $zone === null ? $at : $at->setTimezone($zone);
+    /** The zone every timestamp is shown in while no display zone is set. */
+    private static function applicationZone(): string
+    {
+        $zone = Config::get('app.timezone');
+
+        return is_string($zone) && $zone !== '' ? $zone : 'UTC';
     }
 
     private static function fromResolver(string $class): ?string

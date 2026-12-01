@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Events;
 
+use Illuminate\Queue\SerializesModels;
 use Pushery\Webhooks\Models\WebhookDelivery;
 
 /**
@@ -15,6 +16,8 @@ use Pushery\Webhooks\Models\WebhookDelivery;
  */
 final readonly class WebhookDeliveryFailed
 {
+    use SerializesModels;
+
     public function __construct(
         public WebhookDelivery $delivery,
         public string $reason,

@@ -65,7 +65,8 @@ final class WebhookConnection
      * endpoint is the layout Laravel's migrator reads the same way: the application runs on the
      * pooled endpoint and its migrations on the direct one, as the owner. The maintenance takes
      * that endpoint too, so it creates the next month's partition as the role that created the
-     * table.
+     * table. webhooks:owner-key-type reads and changes the owner_id columns through it as well,
+     * because an ALTER TABLE needs the owner too.
      */
     public static function ddlName(): ?string
     {

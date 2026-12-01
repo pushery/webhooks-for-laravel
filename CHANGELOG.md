@@ -6,6 +6,20 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.40.0] - 2026-12-01
+
+### 🔧 Changed
+
+- **The events under `Pushery\Webhooks\Events` carry their endpoint or delivery by key.** Each of them that holds a model uses `SerializesModels`, as Laravel's own events do, so a queued listener receives the key and reads the row again when it runs. Before, its job payload held the row as it stood when the event fired, a delivery with its body.
+
+  **Upgrade:** a queued listener whose endpoint or delivery is deleted before the worker runs now fails with `ModelNotFoundException`, unless it sets `$deleteWhenMissingModels = true`. A synchronous listener sees no change.
+
+### 🐛 Fixed
+
+- **`webhooks:owner-key-type` changes the `owner_id` columns on the connection for schema changes.** It read and altered the tables through `webhooks.database.connection`, so where the application's role does not own them, PostgreSQL refused the change with `must be owner of table webhook_subscriptions`, and a migration that calls the command stopped the deploy. It now runs on `webhooks.database.ddl_connection`, or on the direct endpoint of the package connection where it has one, as `webhooks:partition-maintenance` does. The check that the tables are empty runs there too, so a role under Row Level Security no longer hides a row from it.
+
+- **The activity chart and the latency panel show their hours in `app.timezone` while no dashboard zone is set.** PostgreSQL hands the buckets of the hourly rollup back in the zone of the database session, and both panels showed that clock: where the session runs in another zone than the application, the hours were off by the difference, and near midnight the day and the month were too. Every timestamp of the dashboard now moves into `app.timezone` when `webhooks.dashboard.timezone` is unset, as the setting has always said.
+
 ## [3.39.0] - 2026-11-28
 
 ### ⚡ Performance
@@ -3923,7 +3937,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.39.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.40.0...HEAD
+[3.40.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.39.0...v3.40.0
 [3.39.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.38.0...v3.39.0
 [3.38.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.37.0...v3.38.0
 [3.37.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.36.0...v3.37.0

@@ -56,7 +56,8 @@
                                 role="listitem"
                                 aria-label="{{ __('webhooks::dashboard.a11y.latency_bar', ['hour' => $hour, 'value' => \Pushery\Webhooks\Support\LocalizedNumber::format($p95, 1)]) }}"
                                 title="{{ \Pushery\Webhooks\Support\LocalizedNumber::format($p95, 1) }} ms"
-                                wire:key="lat-{{ $row->bucket }}"
+                                {{-- The moment of the bucket, not its text: the database writes the text in the zone of its session. --}}
+                                wire:key="lat-{{ \Illuminate\Support\Carbon::parse((string) $row->bucket)->getTimestamp() }}"
                             ></div>
                         @endforeach
                     </div>
