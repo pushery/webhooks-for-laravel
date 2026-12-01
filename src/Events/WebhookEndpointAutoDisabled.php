@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Events;
 
+use Illuminate\Queue\SerializesModels;
 use Pushery\Webhooks\Models\WebhookSubscription;
 
 /**
@@ -12,6 +13,8 @@ use Pushery\Webhooks\Models\WebhookSubscription;
  */
 final readonly class WebhookEndpointAutoDisabled
 {
+    use SerializesModels;
+
     public function __construct(
         public WebhookSubscription $subscription,
     ) {}

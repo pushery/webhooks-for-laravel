@@ -22,7 +22,8 @@ return [
     |
     | 'ddl_connection' is the connection webhooks:partition-maintenance creates,
     | attaches and drops partitions of the delivery log through, and drains its
-    | default partition with. Null uses the connection above, or its direct
+    | default partition with, and the one webhooks:owner-key-type reads and
+    | changes the owner_id columns on. Null uses the connection above, or its direct
     | endpoint where the application gives it one (a `direct` key on a PostgreSQL
     | connection, which Laravel's migrator runs the migrations through). Set it
     | where the application's runtime role does not own the tables and the owner

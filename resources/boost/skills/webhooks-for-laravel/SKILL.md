@@ -414,6 +414,8 @@ Seven more are for the application to run when it needs them:
   tables are empty and exits non-zero otherwise, except toward `text`, where every row
   keeps its key; `--dry-run` reports what would change. `text` is the type for owners
   of different key types in the same tables, such as a numbered account and a UUID workspace.
+  It reads and changes the tables on `database.ddl_connection`, like
+  `webhooks:partition-maintenance`: a host whose runtime role does not own them names the owner there.
 - `webhooks:import-calls`, with the Client layer on, backfills the `webhook_calls`
   log from the inbound-webhook table the application used before this package. It
   can run again without duplicating rows.

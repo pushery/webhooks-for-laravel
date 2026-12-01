@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pushery\Webhooks\Events;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Queue\SerializesModels;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\WebhookManager;
 
@@ -26,6 +27,8 @@ use Pushery\Webhooks\WebhookManager;
  */
 final readonly class WebhookEndpointDisabled
 {
+    use SerializesModels;
+
     public function __construct(
         public WebhookSubscription $subscription,
         public ?Authenticatable $actor,

@@ -23,6 +23,10 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * types can be written as text, so the rows keep their keys. Setting the old type back and running it
  * again is the way back from a conversion of empty tables.
  *
+ * It reads and changes the tables on the connection for schema changes, as webhooks:partition-maintenance
+ * does: an ALTER TABLE needs the owner of the tables, and the check that they are empty has to see every
+ * row, which a runtime role under Row Level Security may not.
+ *
  * @internal
  */
 #[AsCommand(name: 'webhooks:owner-key-type')]
@@ -36,7 +40,7 @@ final class OwnerKeyTypeCommand extends Command
     public function handle(): int
     {
         $target = OwnerKeyType::fromConfig();
-        $conversion = new OwnerKeyConversion(WebhookConnection::name());
+        $conversion = new OwnerKeyConversion(WebhookConnection::ddlName());
         $pending = $conversion->pending($target);
 
         if ($pending === []) {
