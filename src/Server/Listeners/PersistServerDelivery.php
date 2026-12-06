@@ -120,15 +120,19 @@ final class PersistServerDelivery
             return;
         }
 
-        // forceFill: the status and the outcome columns are the engine's, and the model keeps
-        // them out of mass assignment.
-        $delivery->forceFill([
+        // Column by column through setAttribute(), which reads no guard: the status and the outcome
+        // columns are the engine's, and the model keeps them out of mass assignment.
+        $columns = [
             'url' => $this->storableUrl($data->url),
             'event_type' => $data->eventType,
             'tags' => $data->tags,
             'status' => $status,
             ...$attributes,
-        ]);
+        ];
+
+        foreach ($columns as $column => $value) {
+            $delivery->setAttribute($column, $value);
+        }
 
         // An existing row is updated by primary key and can never race the unique
         // message_id. The check above read it a moment ago, and a second worker holding a

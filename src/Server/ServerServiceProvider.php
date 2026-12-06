@@ -11,6 +11,7 @@ use Illuminate\Support\ServiceProvider;
 use Override;
 use Pushery\Webhooks\Console\RelayOutboxCommand;
 use Pushery\Webhooks\Server\Delivery\DeliveryGate;
+use Pushery\Webhooks\Server\Delivery\HoldsDeliveries;
 use Pushery\Webhooks\Server\Delivery\OpenDeliveryGate;
 use Pushery\Webhooks\Server\Delivery\ResponseClassifier;
 use Pushery\Webhooks\Server\Events\WebhookAttemptsExhausted;
@@ -67,6 +68,10 @@ final class ServerServiceProvider extends ServiceProvider
         // no registry of endpoints to re-check it against. The Platform layer rebinds
         // this to the gate that re-reads the subscription (SubscriptionDeliveryGate).
         $this->app->singleton(DeliveryGate::class, OpenDeliveryGate::class);
+
+        // The hold is a binding of its own, which the job asks apart from the gate, so an application that wraps the
+        // gate keeps it. The open gate holds nothing; the Platform layer rebinds it as it rebinds the gate.
+        $this->app->singleton(HoldsDeliveries::class, OpenDeliveryGate::class);
 
         $this->app->singleton(ResponseClassifier::class, fn (): ResponseClassifier => new ResponseClassifier(
             retryOn4xx: ! Config::boolean('webhooks.server.no_retry_on_4xx', true),

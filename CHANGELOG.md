@@ -6,6 +6,22 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.41.0] - 2026-12-05
+
+### ✨ Added
+
+- **`DeliveryEngineCheck::warnWhenLogsOutliveTheirRetention()` warns while a log keeps rows a day past its retention.** Each log is pruned once a day, the delivery log by `webhooks:partition-maintenance` and the call log, the standalone delivery log and the outbox by `model:prune`, and a prune that stopped running failed nowhere. The option is off by default. It counts each log whose layer is on, through the model's own `prunable()` query where there is one, and the result carries a count per log, such as `delivery_log_rows_past_retention`.
+
+### 🔧 Changed
+
+- **The shipped screens need `pushery/wirekit` 2.75.0 or newer.** `conflict` refuses an older WireKit. 2.75.0 is the release this package's suite develops against, and no run proves an older one.
+
+### 🐛 Fixed
+
+- **A delivery gate the application wraps keeps the hold on failing attempts.** The delivery job asked the gate it resolves whether it holds a delivery, and a gate wrapped with `extend()` to refuse more deliveries is a `DeliveryGate` and nothing more, so the hold of `platform.circuit_breaker.hold` never applied behind it, and no failed probe switched the endpoint off. The hold is bound on its own now and asked apart from the gate, so it applies behind a wrapped gate and behind a gate the application binds itself.
+- **An endpoint its failed probes switch off reads as switched off by the circuit breaker.** Under a hold, an endpoint whose probes fail in a row as often as `platform.circuit_breaker.threshold` says is switched off without an exhausted delivery, so `consecutive_failures` stayed where the deliveries had left it, mostly at 0, and `WebhookSubscription::wasAutoDisabled()` answered false: the health check did not count the endpoint among those the breaker paused, and an application that switches those back on left it off. The switch now records the threshold in `consecutive_failures`, as an exhausted streak does, and enabling the endpoint resets it as before.
+- **`WebhookManager::subscribe()` and `update()` declare the exceptions of the URL check.** Both send the address through the SSRF guard and let its `BlockedDestination` and `HostUnresolvable` through, but their docblocks named neither, so a static analyzer read a `catch` of either as dead code. Both are declared now, each with the case it is thrown in. `update()` checks only a URL that changed.
+
 ## [3.40.0] - 2026-12-01
 
 ### 🔧 Changed
@@ -3937,7 +3953,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.40.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.41.0...HEAD
+[3.41.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.40.0...v3.41.0
 [3.40.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.39.0...v3.40.0
 [3.39.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.38.0...v3.39.0
 [3.38.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.37.0...v3.38.0

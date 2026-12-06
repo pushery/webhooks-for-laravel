@@ -7,13 +7,17 @@ namespace Pushery\Webhooks\Health;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Config;
+use Pushery\Webhooks\Client\Models\WebhookCall;
 use Pushery\Webhooks\Database\Dialect\Dialect;
 use Pushery\Webhooks\Database\Dialect\Sql\ConditionalCount;
 use Pushery\Webhooks\Database\PartitionManager;
 use Pushery\Webhooks\Enums\DeliveryStatus;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Platform\Health\HealthStatus;
+use Pushery\Webhooks\Server\Models\WebhookOutboxEntry;
+use Pushery\Webhooks\Server\Models\WebhookServerDelivery;
 use Pushery\Webhooks\Support\LocalizedNumber;
+use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\Support\Timestamp;
 use Pushery\Webhooks\Support\WebhookConnection;
 use Spatie\Health\Checks\Check;
@@ -69,6 +73,8 @@ final class DeliveryEngineCheck extends Check
     private bool $warnOnFailingEndpoints = false;
 
     private bool $warnOnPartitionDrift = false;
+
+    private bool $warnOnOutlivedRetention = false;
 
     private ?string $failingEndpointRemedy = null;
 
@@ -226,6 +232,26 @@ final class DeliveryEngineCheck extends Check
     }
 
     /**
+     * Warn while a log of the package keeps rows a day after its retention ended: the delivery log
+     * past `webhooks.platform.retention_months`, and, while their layer is on, the call log of the
+     * receiving side, the standalone delivery log and the outbox, each past its own number of days.
+     * Off by default.
+     *
+     * Each log is pruned once a day, the delivery log by `webhooks:partition-maintenance` and the
+     * others by `model:prune`, so a row is overdue a day after its window closes, not at that
+     * moment. Such a row shows a prune that never runs, on a server whose scheduler is not started
+     * or under a tenant loop that leaves it out, as well as one that fails every night. The three
+     * logs with a model are counted through that model's own `prunable()` query, so a row it keeps
+     * on purpose, an outbox entry still on its way, is not counted.
+     */
+    public function warnWhenLogsOutliveTheirRetention(): self
+    {
+        $this->warnOnOutlivedRetention = true;
+
+        return $this;
+    }
+
+    /**
      * A sentence that tells the reader of the failing-endpoint warning what to do before the endpoint
      * is switched off, appended to the warning the way remedyForDisabledEndpoints() appends to its own.
      * Off by default.
@@ -258,6 +284,7 @@ final class DeliveryEngineCheck extends Check
         $breakerDisabled = $this->warnOnlyAboutBreakerDisabledEndpoints ? $this->breakerDisabledEndpoints() : null;
         $failing = $this->warnOnFailingEndpoints ? $this->failingEndpoints() : null;
         $drift = $this->warnOnPartitionDrift ? $this->partitionDrift() : null;
+        $outlived = $this->warnOnOutlivedRetention ? $this->outlivedRetention() : null;
 
         $settled = $counts['succeeded'] + $counts['failed'] + $counts['exhausted'];
         $rate = $settled > 0 ? round(($counts['failed'] + $counts['exhausted']) / $settled * 100, 1) : null;
@@ -279,6 +306,10 @@ final class DeliveryEngineCheck extends Check
                 'default_partition_rows' => $drift['stranded'],
                 'next_month_partitioned' => $drift['next_month_partitioned'],
             ]),
+            ...($outlived === null ? [] : array_combine(
+                array_map(static fn (string $log): string => str_replace(' ', '_', $log).'_rows_past_retention', array_keys($outlived)),
+                $outlived,
+            )),
         ]);
 
         // A stopped engine outranks a failure rate: it produces no outcomes, so no rate reports it.
@@ -379,6 +410,27 @@ final class DeliveryEngineCheck extends Check
             ];
         }
 
+        $overdue = $outlived === null ? [] : array_filter($outlived, static fn (int $rows): bool => $rows > 0);
+
+        if ($overdue !== []) {
+            $sentences = [];
+
+            foreach ($overdue as $log => $rows) {
+                $sentences[] = sprintf('The %s keeps %s a day past its retention.', $log, $rows === 1 ? 'one row' : $rows.' rows');
+            }
+
+            // The delivery log is pruned by its own command, every other log by model:prune.
+            $commands = array_values(array_unique(array_map(
+                static fn (string $log): string => $log === 'delivery log' ? 'webhooks:partition-maintenance' : 'model:prune',
+                array_keys($overdue),
+            )));
+
+            $warnings[] = [
+                'Retention overdue',
+                implode(' ', $sentences).' Check that the scheduler runs '.implode(' and ', $commands).' daily.',
+            ];
+        }
+
         if ($warnings !== []) {
             return $result
                 ->shortSummary(implode(', ', array_column($warnings, 0)))
@@ -408,6 +460,68 @@ final class DeliveryEngineCheck extends Check
             'next_month' => $next->format('Y-m'),
             'next_month_partitioned' => in_array($partitions->partitionName($next), $partitions->monthlyPartitions(), true),
         ];
+    }
+
+    /**
+     * The rows each log keeps a day past its retention, by the name the warning gives the log, for
+     * the logs whose layer is on.
+     *
+     * The delivery log keeps whole UTC months: `webhooks:partition-maintenance` drops or deletes what
+     * lies before the first day of the month `retention_months` back, so the bound is that day as the
+     * command computed it a day ago. Rows a row level security policy hides from a connection without
+     * a tenant are not counted.
+     *
+     * @return array<string, int>
+     */
+    private function outlivedRetention(): array
+    {
+        $dayAgo = CarbonImmutable::now('UTC')->subDay();
+        $cutoff = $dayAgo->startOfMonth()->subMonths(new Settings()->retentionMonths());
+
+        $rows = [
+            'delivery log' => WebhookConnection::db()->table('webhook_deliveries')
+                ->where('created_at', '<', Timestamp::forDialect(WebhookConnection::dialect(), $cutoff))
+                ->count(),
+        ];
+
+        if (Config::boolean('webhooks.client.enabled', false)) {
+            $rows['call log'] = $this->prunableBefore(
+                WebhookCall::model(),
+                'created_at',
+                $dayAgo->subDays(Config::integer('webhooks.client.delete_after_days', 30)),
+            );
+        }
+
+        if (Config::boolean('webhooks.server.persistence.enabled', false)) {
+            $rows['standalone delivery log'] = $this->prunableBefore(
+                WebhookServerDelivery::model(),
+                'created_at',
+                $dayAgo->subDays(Config::integer('webhooks.server.persistence.prune_after_days', 30)),
+            );
+        }
+
+        if (Config::boolean('webhooks.server.outbox.enabled', false)) {
+            $rows['outbox'] = $this->prunableBefore(
+                WebhookOutboxEntry::model(),
+                'ended_at',
+                $dayAgo->subDays(Config::integer('webhooks.server.outbox.prune_after_days', 14)),
+            );
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The rows the `prunable()` query of a model selects whose age column lies at or before the
+     * moment given.
+     *
+     * @param  class-string<WebhookCall>|class-string<WebhookServerDelivery>|class-string<WebhookOutboxEntry>  $class
+     */
+    private function prunableBefore(string $class, string $column, CarbonImmutable $moment): int
+    {
+        $model = new $class;
+
+        return $model->prunable()->where($column, '<=', $model->boundTimestamp($moment))->count();
     }
 
     /**

@@ -61,7 +61,7 @@ final readonly class WebhookServerEventSubscriber
             return;
         }
 
-        // Outcome columns are guarded (engine-owned), so write them via forceFill.
+        // Outcome columns are guarded (engine-owned), so persist() writes them past the guard.
         $written = $this->persist($delivery, [
             'status' => DeliveryStatus::Succeeded,
             'attempt' => $event->attempt,
@@ -169,8 +169,13 @@ final readonly class WebhookServerEventSubscriber
         // The caller read the row and found it unfinished a moment ago, but a duplicate of this
         // job on a second worker can have finished it since. The write carries the same check in
         // its WHERE, and only a write that landed is followed by what a status change sets off:
-        // the counter reset, the breaker and the lifecycle events.
-        if (! $delivery->forceFill($attributes)->saveUnlessTerminal()) {
+        // the counter reset, the breaker and the lifecycle events. The outcome columns are guarded,
+        // so they go in column by column through setAttribute(), which reads no guard.
+        foreach ($attributes as $column => $value) {
+            $delivery->setAttribute($column, $value);
+        }
+
+        if (! $delivery->saveUnlessTerminal()) {
             return false;
         }
 
@@ -183,6 +188,9 @@ final readonly class WebhookServerEventSubscriber
      * Switch an endpoint off once as many of its probes failed in a row as the breaker counts. A held endpoint sends one
      * probe at a time, and a held delivery with a deadline is charged no time, so a dead endpoint under a deadline
      * exhausted no delivery, and the count of exhausted deliveries never came to the threshold.
+     *
+     * The switch records the streak the breaker counts as well, so the endpoint reads as switched off by the breaker
+     * ({@see WebhookSubscription::wasAutoDisabled()}), as one that exhausted its deliveries does.
      */
     private function tripOnFailedProbes(WebhookDeliveryData $data, int $failedProbes): void
     {
@@ -194,7 +202,7 @@ final readonly class WebhookServerEventSubscriber
         $subscription = is_int($id) || is_string($id) ? WebhookSubscription::model()::query()->find($id) : null;
 
         if ($subscription instanceof WebhookSubscription && $subscription->is_active) {
-            $this->disable($subscription);
+            $this->disable($subscription, streak: $this->config->circuitBreakerThreshold());
         }
     }
 
@@ -208,7 +216,11 @@ final readonly class WebhookServerEventSubscriber
         $this->disable($subscription);
     }
 
-    private function disable(WebhookSubscription $subscription): void
+    /**
+     * @param  int|null  $streak  the failures in a row the switch records at least, for a switch that no exhausted
+     *                            delivery counted
+     */
+    private function disable(WebhookSubscription $subscription, ?int $streak = null): void
     {
         // Atomic transition — a conditional UPDATE gated on is_active=true means only
         // the worker that actually flips the flag fires the event, even when several
@@ -218,10 +230,16 @@ final readonly class WebhookServerEventSubscriber
         // for the same column. An Eloquent builder update hands its values to the query builder
         // as they are, which binds a timestamp as a naive literal in the application zone, an
         // engine's offset away from the instant meant; only the updated_at it adds is converted.
+        $columns = ['is_active' => false, 'disabled_at' => $subscription->fromDateTime(now())];
+
+        if ($streak !== null) {
+            $columns['consecutive_failures'] = max($subscription->consecutive_failures, $streak);
+        }
+
         $flipped = WebhookSubscription::model()::query()
             ->whereKey($subscription->id)
             ->where('is_active', true)
-            ->update(['is_active' => false, 'disabled_at' => $subscription->fromDateTime(now())]);
+            ->update($columns);
 
         if ($flipped === 1) {
             Event::dispatch(new WebhookEndpointAutoDisabled($subscription->refresh()));

@@ -34,6 +34,7 @@ use Pushery\Webhooks\Platform\Policies\WebhookSubscriptionPolicy;
 use Pushery\Webhooks\Platform\Transform\DeclarativePayloadTransformer;
 use Pushery\Webhooks\Platform\Transform\PayloadTransformer;
 use Pushery\Webhooks\Server\Delivery\DeliveryGate;
+use Pushery\Webhooks\Server\Delivery\HoldsDeliveries;
 use Pushery\Webhooks\Support\LanguageFallbackLoader;
 use Pushery\Webhooks\Support\MergesPackageConfig;
 use Pushery\Webhooks\Support\ScheduleCadence;
@@ -135,6 +136,10 @@ final class WebhooksServiceProvider extends ServiceProvider
         // config gate, not by SubscriptionDeliveryGate's short-circuit — and the gate is read
         // only at resolve time (a queued job), well after this binding is in place.
         $this->app->singleton(DeliveryGate::class, SubscriptionDeliveryGate::class);
+
+        // The same gate holds the deliveries of an endpoint whose attempts keep failing. That is bound apart from the
+        // gate, so a gate the application wraps with extend() to refuse more deliveries keeps the hold.
+        $this->app->singleton(HoldsDeliveries::class, SubscriptionDeliveryGate::class);
 
         // Keep the delivery log and circuit breaker in step with the delivery engine
         // by translating its lifecycle events into row updates.

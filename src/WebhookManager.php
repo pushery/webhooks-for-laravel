@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Pushery\Webhooks\Core\Http\Exceptions\BlockedDestination;
+use Pushery\Webhooks\Core\Http\Exceptions\HostUnresolvable;
 use Pushery\Webhooks\Core\Payload\PayloadSanitizer;
 use Pushery\Webhooks\Core\Payload\PayloadStore;
 use Pushery\Webhooks\Core\Ssrf\SsrfGuard;
@@ -95,6 +97,8 @@ final readonly class WebhookManager
      * @param  array<array-key, string>  $eventTypes
      *
      * @throws AuthorizationException when the acting user lacks the ability a type takes
+     * @throws BlockedDestination when the URL is malformed, uses a disallowed scheme, names a blocked host or resolves to a private or reserved address
+     * @throws HostUnresolvable when the host of the URL resolves to no address
      */
     public function subscribe(Model|TenantIdentity|null $owner, string $url, array $eventTypes, ?string $name = null): WebhookSubscription
     {
@@ -182,6 +186,9 @@ final readonly class WebhookManager
      * Fires {@see WebhookEndpointUpdated} with the attributes that changed, when any did.
      *
      * @param  array<array-key, string>  $eventTypes
+     *
+     * @throws BlockedDestination when a changed URL is malformed, uses a disallowed scheme, names a blocked host or resolves to a private or reserved address
+     * @throws HostUnresolvable when the host of a changed URL resolves to no address
      */
     public function update(WebhookSubscription $subscription, string $url, array $eventTypes, ?string $name = null): WebhookSubscription
     {
@@ -346,9 +353,8 @@ final readonly class WebhookManager
         // reader of the instant itself would, a listener on the endpoint events, which carry the
         // subscription, or a host query by date.
         // Into a second array rather than over the first, and that is not tidiness. The stored form
-        // goes to the builder; the instance below gets the original values, because forceFill()
-        // routes everything through setAttribute(), which runs fromDateTime() again on any date
-        // attribute. On PostgreSQL that second pass is idempotent — the string carries its offset
+        // goes to the builder; the instance below gets the original values, because setAttribute()
+        // runs fromDateTime() again on any date attribute. On PostgreSQL that second pass is idempotent — the string carries its offset
         // and parses back — but on MySQL the stored form is UTC-naive, so the re-parse resolves it
         // against the PHP default zone and shifts it a second time. The row would be right and the
         // returned instance an app-timezone offset away from it, with syncOriginalAttributes
@@ -376,15 +382,19 @@ final readonly class WebhookManager
             $row()->update($stored);
         }
 
-        // forceFill because the lifecycle columns are guarded — engine-owned, never
-        // mass-assignable — and this is the engine.
+        // Column by column through setAttribute(), which reads no guard, because the lifecycle
+        // columns are guarded — engine-owned, never mass-assignable — and this is the engine.
         //
         // syncOriginalAttributes rather than syncOriginal, and the difference is silent data loss
         // in the caller. syncOriginal() marks every attribute clean, including a change the caller
         // made and has not saved yet, which this method did not write. Their own save() afterwards
         // then finds nothing dirty and writes nothing, and the edit is gone with no error anywhere.
         // Only the columns actually written may be marked clean.
-        $subscription->forceFill($attributes)->syncOriginalAttributes(array_keys($attributes));
+        foreach ($attributes as $column => $value) {
+            $subscription->setAttribute($column, $value);
+        }
+
+        $subscription->syncOriginalAttributes(array_keys($attributes));
 
         return $switched;
     }

@@ -169,8 +169,9 @@ final class CallWebhookJob implements ShouldQueueAfterCommit
 
         // An endpoint whose attempts keep failing can be held for a while. The delivery then waits in the queue, and
         // neither the attempt it did not make nor the wait is charged to it. On a connection that cannot hold a job
-        // back it goes now, as the wait would be no wait there.
-        $hold = $gate instanceof HoldsDeliveries ? $gate->holdFor($this->data) : null;
+        // back it goes now, as the wait would be no wait there. The hold is resolved apart from the gate, so a gate the
+        // application wraps or replaces keeps it.
+        $hold = app(HoldsDeliveries::class)->holdFor($this->data);
 
         if ($hold !== null && $this->queueCanDelay()) {
             $this->holdBack($attempt, $hold);
