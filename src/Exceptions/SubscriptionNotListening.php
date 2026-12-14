@@ -13,7 +13,7 @@ use RuntimeException;
  * the named endpoint is not one the fan-out would have reached for this event: it is
  * inactive or auto-disabled, or it never subscribed to the event type.
  *
- * Refused rather than delivered, and refused rather than quietly skipped. Both of the
+ * Refused rather than delivered, and refused rather than skipped without a word. Both of the
  * alternatives are worse in the same way — they are silent:
  *
  * Delivering anyway would send an endpoint an event it never asked for, which is the one

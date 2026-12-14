@@ -17,7 +17,9 @@ use Pushery\Webhooks\Core\Http\TransportResponse;
  *   hours is waste. The exceptions are the "come back later" codes 408, 425 and
  *   429, which are retried. `retryOn4xx` flips the whole 4xx class to retryable.
  *   A delivery can name problem types of its own: a 4xx whose body is an RFC 9457
- *   problem document of one of them is retried as well.
+ *   problem document of one of them is retried as well. A delivery can also name the
+ *   problem types a final refusal carries: then every other 4xx is retried, as the answer
+ *   of something in front of the receiver, and only a 4xx of one of those types is final.
  * - 3xx and any other non-2xx → final failure. Redirects are never followed
  *   (an open redirect is an SSRF vector), so a 3xx is a misconfigured endpoint.
  *
@@ -41,8 +43,10 @@ final readonly class ResponseClassifier
 
     /**
      * @param  list<string>  $retryableProblemTypes  the problem types this delivery retries a 4xx for
+     * @param  list<string>  $finalProblemTypes  the problem types a 4xx is final for, each compared as written or, ending
+     *                                           in `*`, by what comes before it; empty for every 4xx
      */
-    public function classify(TransportResponse $response, array $retryableProblemTypes = []): Disposition
+    public function classify(TransportResponse $response, array $retryableProblemTypes = [], array $finalProblemTypes = []): Disposition
     {
         $status = $response->status;
 
@@ -59,12 +63,46 @@ final readonly class ResponseClassifier
                 return Disposition::Retryable;
             }
 
-            return in_array($this->problemType($response), $retryableProblemTypes, true)
-                ? Disposition::Retryable
-                : Disposition::FinalFailure;
+            $type = $this->problemType($response);
+
+            if (in_array($type, $retryableProblemTypes, true)) {
+                return Disposition::Retryable;
+            }
+
+            // A receiver that names every refusal of its own with a type of its own has not refused a 4xx without one:
+            // a route missing during a deploy or a size limit in front of it answered, and that says nothing about
+            // the event, so it is retried the way a 5xx is.
+            if ($finalProblemTypes !== [] && ! $this->matchesAny($type, $finalProblemTypes)) {
+                return Disposition::Retryable;
+            }
+
+            return Disposition::FinalFailure;
         }
 
         return Disposition::FinalFailure;
+    }
+
+    /**
+     * Whether a problem type is one of the given ones: the same as written, or beginning with what comes before the `*`
+     * an entry ends in. A response with no problem type is none of them.
+     *
+     * @param  list<string>  $types
+     */
+    private function matchesAny(?string $type, array $types): bool
+    {
+        if ($type === null) {
+            return false;
+        }
+
+        foreach ($types as $entry) {
+            $matches = str_ends_with($entry, '*') ? str_starts_with($type, substr($entry, 0, -1)) : $type === $entry;
+
+            if ($matches) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

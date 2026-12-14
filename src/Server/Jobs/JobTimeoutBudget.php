@@ -59,7 +59,7 @@ final class JobTimeoutBudget
 
         // The same arithmetic CallWebhookJob applies, read from the same settings rather than
         // repeated as numbers — a headroom that changed in one place and not the other would
-        // make this check quietly wrong in the direction that reports nothing.
+        // make this check wrong in the direction that reports nothing.
         $timeout = max(
             CallWebhookJob::MINIMUM_TIMEOUT,
             $settings->connectTimeout() + $settings->timeout() + CallWebhookJob::TIMEOUT_HEADROOM,

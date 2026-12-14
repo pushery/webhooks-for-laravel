@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Search;
 
+use Closure;
 use Illuminate\Support\Str;
 use Laravel\Scout\Builder;
+use Laravel\Scout\Engines\DatabaseEngine;
 use Laravel\Scout\Searchable;
+use LogicException;
 use Pushery\Webhooks\Support\Settings;
 
 /**
@@ -19,7 +22,9 @@ use Pushery\Webhooks\Support\Settings;
  */
 trait SearchableCall
 {
-    use Searchable;
+    use Searchable {
+        search as protected searchThroughScout;
+    }
 
     /**
      * The queryable projection of a stored call for the search index. Only
@@ -37,9 +42,23 @@ trait SearchableCall
             'source' => $this->source,
             'event_type' => $this->event_type,
             'status' => $this->status->value,
-            'created_at' => $this->created_at?->toIso8601String(),
+            'created_at' => $this->searchableCreatedAt(),
             'payload_excerpt' => $this->searchablePayloadExcerpt(),
         ];
+    }
+
+    /**
+     * The moment the call was stored, or null for a row hydrated through a select without the
+     * timestamp: a model held strictly refuses to read an attribute it was not given, so the key
+     * is asked first.
+     */
+    private function searchableCreatedAt(): ?string
+    {
+        if (! array_key_exists('created_at', $this->getAttributes())) {
+            return null;
+        }
+
+        return $this->created_at?->toIso8601String();
     }
 
     /**
@@ -49,6 +68,34 @@ trait SearchableCall
     public function shouldBeSearchable(): bool
     {
         return new Settings()->searchEnabled();
+    }
+
+    /**
+     * Starts a Scout search over the inbound call log.
+     *
+     * Scout's database engine searches the table columns that toSearchableArray() names, and the
+     * projection above holds a payload excerpt, which is no column of the log. A search through
+     * that engine is refused here with that reason, rather than failing where the engine reads the
+     * projection of an empty model.
+     *
+     * @return Builder<static>
+     *
+     * @throws LogicException when the model is searched through Scout's database engine
+     */
+    public static function search(string $query = '', ?Closure $callback = null): Builder
+    {
+        $search = static::searchThroughScout($query, $callback);
+
+        if ($search->model->searchableUsing() instanceof DatabaseEngine) {
+            throw new LogicException(
+                "Scout's database engine cannot search the inbound call log. It searches the table columns "
+                .'that toSearchableArray() names, and the log indexes a payload excerpt, which is no column '
+                .'of its table. Use an engine that keeps its own index, such as Meilisearch, or the '
+                .'collection engine for a small log.',
+            );
+        }
+
+        return $search;
     }
 
     /**

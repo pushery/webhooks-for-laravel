@@ -37,6 +37,7 @@ use Pushery\Webhooks\Support\Settings;
  * @property string|null $payload_disk
  * @property string|null $payload_path
  * @property string|null $body_sha256
+ * @property array<string, bool|float|int|string>|null $envelope
  * @property DeliveryStatus $status
  * @property int $attempt
  * @property int|null $response_code
@@ -93,6 +94,7 @@ class WebhookDelivery extends Model
     {
         return [
             'payload' => 'array',
+            'envelope' => 'array',
             'status' => DeliveryStatus::class,
             // owner_id follows the configured owner_key_type: an integer cast for the bigint
             // default, a plain string for a uuid/ulid owner (which must not be numeric-coerced).
@@ -130,6 +132,32 @@ class WebhookDelivery extends Model
         }
 
         return [];
+    }
+
+    /**
+     * The fields the event's envelope carried beside `id`, `type`, `created_at` and `data`, in the
+     * order they were given: what a redelivery sends again. Empty for an envelope of the four alone,
+     * and for a delivery read from a log whose `envelope` column is not migrated yet.
+     *
+     * @return array<string, bool|float|int|string>
+     */
+    public function envelopeFields(): array
+    {
+        $stored = array_key_exists('envelope', $this->getAttributes()) ? $this->getAttribute('envelope') : null;
+
+        if (! is_array($stored)) {
+            return [];
+        }
+
+        $fields = [];
+
+        foreach ($stored as $name => $value) {
+            if (is_string($name) && is_scalar($value)) {
+                $fields[$name] = $value;
+            }
+        }
+
+        return $fields;
     }
 
     /**

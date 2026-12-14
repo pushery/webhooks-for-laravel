@@ -64,7 +64,7 @@ class WebhookSubscription extends Model
      * in the last 24h?), `secret_rotated_at`, `health_calculated_at` — and a plain
      * `->where('disabled_at', '>=', $moment)` binds a naive literal that PostgreSQL resolves
      * against the database session zone. The window then shifts by that offset and the query
-     * quietly returns the wrong rows.
+     * returns the wrong rows, with no error.
      *
      * Without this the correct call was `->where('disabled_at', '>=', (new WebhookDelivery)->boundTimestamp($m))`
      * — borrowing the binding from an unrelated model, which reads like a mistake and invites

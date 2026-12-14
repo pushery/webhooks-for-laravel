@@ -17,7 +17,7 @@ use Pushery\Webhooks\Support\Timestamp;
  * DATETIME(6) on MySQL. A plain `->where('created_at', '<', now()->subMinutes(15))` binds
  * a naive literal, which PostgreSQL resolves against the database session time zone — a
  * connection setting unrelated to app.timezone and routinely not UTC. The comparison is
- * then off by exactly that offset and the query quietly returns the wrong rows: no error,
+ * then off by exactly that offset and the query returns the wrong rows: no error,
  * no warning. These scopes bind the moment the way the package binds its own writes and
  * reads, per dialect, so the caller cannot get it wrong.
  *

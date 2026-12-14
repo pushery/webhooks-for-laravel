@@ -165,7 +165,7 @@ trait AuthorizesOperatorActions
      *
      * Anything outside the error range is ignored rather than honored. A refusal that answered
      * 200 would read as success to every caller, which is a far worse outcome than a setting
-     * that quietly did nothing — and it is the kind of value that arrives from a mistyped
+     * that did nothing without saying so — and it is the kind of value that arrives from a mistyped
      * config rather than from a decision.
      */
     protected function refuseAction(AuthorizationException $exception): never

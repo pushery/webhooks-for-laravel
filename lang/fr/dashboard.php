@@ -90,6 +90,8 @@ return [
         'event_type' => 'Type d\'événement',
         'event_type_placeholder' => 'Filtrer par type d\'événement',
     ],
+    // The two sort fields of a copy of the deliveries table published from 3.41.0 or earlier.
+    // The shipped view sorts through the column heads above its cards.
     'sort' => [
         'field' => 'Trier par',
         'direction' => 'Ordre',

@@ -15,7 +15,7 @@ use Pushery\Webhooks\Support\WebhookConnection;
  * This package's create-table migration carries this index now, which covers a fresh install
  * and nothing else: a host that already migrated will never re-run it, so without this file
  * the fix would reach only new installations while the release notes promised it to everyone.
- * That is the failure worth naming — a schema improvement that quietly skips every existing
+ * That is the failure worth naming — a schema improvement that reaches no existing
  * user, and a changelog entry that is false for them.
  *
  * "This package's" is not a flourish. A host that partitions differently or needs its own indexes

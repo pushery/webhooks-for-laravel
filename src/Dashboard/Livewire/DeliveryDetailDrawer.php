@@ -26,7 +26,7 @@ use Pushery\Webhooks\Models\WebhookDelivery;
  * Everything below the id is a computed property, and deliberately so: Livewire
  * serializes public properties into its snapshot but not computed ones, so neither the
  * delivery nor its body ever travels to the browser. Promoting any of them to a public
- * property for convenience would put the payload back on the wire and quietly turn the
+ * property for convenience would put the payload back on the wire and turn the
  * view-level gate into decoration.
  *
  * @property-read WebhookDelivery|null $delivery

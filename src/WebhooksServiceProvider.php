@@ -375,11 +375,15 @@ final class WebhooksServiceProvider extends ServiceProvider
         // framework put them there.
         //
         // Everything else is unchanged: publishesMigrations() calls publishes() with the same
-        // tags, so the four documented tag names and the per-layer split stay exactly as they
-        // are. Only the re-dating is added.
+        // tags, so the documented tag names and the per-layer split stay exactly as they are.
+        // Only the re-dating is added.
         $this->publishesMigrations($this->migrationsIn(), 'webhooks-migrations');
         $this->publishesMigrations($this->migrationsIn('client'), 'webhooks-client-migrations');
         $this->publishesMigrations($this->migrationsIn('server'), 'webhooks-server-migrations');
+        // The outbox's two tables sit in a directory of their own, so they get a tag of their own:
+        // ServerServiceProvider::ignoreMigrations() stops loading them as well, and a host that keeps
+        // the outbox publishes this tag beside the one above, while one without it publishes neither.
+        $this->publishesMigrations($this->migrationsIn('outbox'), 'webhooks-outbox-migrations');
         $this->publishesMigrations($this->migrationsIn('dashboard'), 'webhooks-dashboard-migrations');
 
         $this->publishes($this->sharedViews(), ['webhooks', 'webhooks-views']);

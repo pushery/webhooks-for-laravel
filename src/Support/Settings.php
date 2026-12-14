@@ -15,6 +15,7 @@ use Pushery\Webhooks\Server\Backoff\BackoffStrategy;
 use Pushery\Webhooks\Server\Backoff\ExponentialWithJitter;
 use Pushery\Webhooks\Server\Exceptions\MissingSigningKey;
 use Pushery\Webhooks\Server\Exceptions\UnknownSignatureScheme;
+use Throwable;
 
 /**
  * Typed reader over the package configuration, so the rest of the code never juggles mixed
@@ -266,6 +267,31 @@ final class Settings
         }
 
         return $scheme;
+    }
+
+    /**
+     * Whether the exception, or one in its chain of previous exceptions, is of a class the host
+     * names under `webhooks.core.passes_through`: an exception that ends the work it interrupts,
+     * such as the end of a time budget, rather than failing the step. A value that is no list of
+     * class names names nothing.
+     */
+    public function passesThrough(Throwable $exception): bool
+    {
+        $named = Config::get('webhooks.core.passes_through', []);
+
+        if (! is_array($named) || $named === []) {
+            return false;
+        }
+
+        for ($link = $exception; $link instanceof Throwable; $link = $link->getPrevious()) {
+            foreach ($named as $class) {
+                if (is_string($class) && $link instanceof $class) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

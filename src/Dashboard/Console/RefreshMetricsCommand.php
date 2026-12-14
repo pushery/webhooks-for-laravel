@@ -21,6 +21,12 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * one — which is why the view carries a unique index. Scheduled non-overlapping by
  * the dashboard service provider at the configured cadence.
  *
+ * On PostgreSQL it refreshes through the connection for schema changes
+ * ({@see WebhookConnection::ddl()}): only the owner of the view, or a role granted MAINTAIN on
+ * it, may refresh it, and PostgreSQL runs the view's query as that owner. So a runtime role
+ * under row level security that does not own the view could not refresh it at all, and the
+ * rollup counts the deliveries of every tenant in one run, whatever the caller's context.
+ *
  * @internal
  */
 #[AsCommand(name: 'webhooks:refresh-metrics')]
@@ -35,6 +41,14 @@ final class RefreshMetricsCommand extends Command
         return WebhookConnection::db();
     }
 
+    /**
+     * The connection the materialized view is refreshed through: the owner's, where it is configured.
+     */
+    private function owner(): ConnectionInterface
+    {
+        return WebhookConnection::ddl();
+    }
+
     public function handle(): int
     {
         $view = WebhookMetrics::HOURLY_VIEW;
@@ -42,7 +56,7 @@ final class RefreshMetricsCommand extends Command
         if (WebhookConnection::dialect() === Dialect::MySql) {
             $this->refreshMySql($view);
         } else {
-            $this->db()->statement(self::refreshStatement($view, $this->holdsSnapshot($view)));
+            $this->owner()->statement(self::refreshStatement($view, $this->holdsSnapshot($view)));
         }
 
         $this->info(OutputFormatter::escape("Refreshed the {$view} delivery-metrics rollup."));
@@ -127,7 +141,7 @@ final class RefreshMetricsCommand extends Command
      */
     private function holdsSnapshot(string $view): bool
     {
-        $populated = data_get($this->db()->selectOne(
+        $populated = data_get($this->owner()->selectOne(
             'select count(*) as populated from pg_class where oid = to_regclass(?) and relispopulated',
             [$view],
         ), 'populated');

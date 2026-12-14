@@ -136,7 +136,7 @@
             :description="__('webhooks::self-service.empty.no_deliveries.'.$emptyStateKey)"
         />
     @else
-        {{-- Below sm each delivery stands as a card and each value as a line that names its column, as
+        {{-- Below sm each delivery becomes a card and each value a line that names its column, as
              the endpoint list and the health board do: as a table its seven columns needed a sideways
              scroll on a phone. --}}
         <x-wirekit::table
@@ -205,7 +205,7 @@
                         {{-- How often the package has sent this one, so a reader tells a delivery that already went
                              out again from one that went out once before deciding to send it again. --}}
                         {{-- Its own label keeps the figure a named line of the card below sm: a cell aligned to
-                             the end without one stands as the card's row of actions. --}}
+                             the end without one becomes the card's row of actions. --}}
                         <x-wirekit::table.td align="right" :label="__('webhooks::self-service.deliveries.attempts')">
                             <x-wirekit::text size="sm" intent="muted">{{ \Pushery\Webhooks\Support\LocalizedNumber::format($delivery->attempt) }}</x-wirekit::text>
                         </x-wirekit::table.td>

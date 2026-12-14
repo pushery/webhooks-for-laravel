@@ -22,6 +22,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Pushery\Webhooks\Core\Http\Exceptions\BlockedDestination;
 use Pushery\Webhooks\Core\Http\Exceptions\HostUnresolvable;
+use Pushery\Webhooks\Core\Payload\EnvelopeFields;
 use Pushery\Webhooks\Core\Payload\PayloadSanitizer;
 use Pushery\Webhooks\Core\Payload\PayloadStore;
 use Pushery\Webhooks\Core\Ssrf\SsrfGuard;
@@ -469,15 +470,23 @@ final readonly class WebhookManager
      * envelope's `id`, the `webhook-id` header and `event_id` in the delivery log, for every
      * endpoint of the fan-out and for a redelivery. See eventIdFor() for what it has to be.
      *
+     * `$envelope` adds fields to the envelope beside `id`, `type`, `created_at` and `data`, such as
+     * `['origin' => 'import']`. They follow `data` in the order given, are signed with the body and
+     * kept in the delivery log, so a redelivery and the event feed carry them too. A field is named in
+     * lowercase letters and underscores, holds a string, a number or a boolean, and cannot take the
+     * name of one of the four. Without it the envelope holds the four alone.
+     *
      * @param  array<array-key, mixed>  $payload
+     * @param  array<string, bool|float|int|string>  $envelope
      * @return Collection<int, WebhookDelivery>
      *
      * @throws InvalidPayloadException
-     * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry
+     * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry, or a field of `$envelope` is not one an envelope can carry
      */
-    public function dispatch(string $eventType, array $payload, ?Model $tenant = null, ?string $eventId = null): Collection
+    public function dispatch(string $eventType, array $payload, ?Model $tenant = null, ?string $eventId = null, array $envelope = []): Collection
     {
         $this->payloadValidator->validate($eventType, $payload);
+        $envelope = EnvelopeFields::checked($envelope);
 
         // Scrub NUL bytes once, at the edge: the delivery log's payload column is jsonb,
         // which cannot hold one at all, and scrubbing here (rather than only on the way
@@ -494,7 +503,7 @@ final readonly class WebhookManager
 
         $eventId = $this->eventIdFor($eventId, $subscriptions);
 
-        $faked = $this->recordedInstead($subscriptions, $eventType, $eventId, $payload);
+        $faked = $this->recordedInstead($subscriptions, $eventType, $eventId, $payload, $envelope);
 
         if ($faked instanceof Collection) {
             return $faked;
@@ -519,6 +528,7 @@ final readonly class WebhookManager
                 // silent gap an operator only learns about from the customer who never
                 // received the webhook.
                 $this->rateLimitDelayFor($subscription),
+                $envelope,
             ))
             ->values();
     }
@@ -544,15 +554,19 @@ final readonly class WebhookManager
      * setting, and a second opinion on "may this endpoint have this event" is a second
      * opinion that drifts.
      *
+     * `$envelope` adds fields to the envelope beside the four, as it does for `dispatch()`.
+     *
      * @param  array<array-key, mixed>  $payload
+     * @param  array<string, bool|float|int|string>  $envelope
      *
      * @throws InvalidPayloadException when the payload fails its catalog schema
      * @throws SubscriptionNotListening when the endpoint is inactive, or not subscribed
-     * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry
+     * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry, or a field of `$envelope` is not one an envelope can carry
      */
-    public function dispatchTo(WebhookSubscription $subscription, string $eventType, array $payload, ?string $eventId = null): WebhookDelivery
+    public function dispatchTo(WebhookSubscription $subscription, string $eventType, array $payload, ?string $eventId = null, array $envelope = []): WebhookDelivery
     {
         $this->payloadValidator->validate($eventType, $payload);
+        $envelope = EnvelopeFields::checked($envelope);
 
         $eligible = WebhookSubscription::model()::query()
             ->whereKey($subscription->getKey())
@@ -587,7 +601,7 @@ final readonly class WebhookManager
         $payload = PayloadSanitizer::scrub($payload);
         $eventId = $this->eventIdFor($eventId, new Collection([$subscription]));
 
-        $faked = $this->recordedInstead(new Collection([$subscription]), $eventType, $eventId, $payload);
+        $faked = $this->recordedInstead(new Collection([$subscription]), $eventType, $eventId, $payload, $envelope);
 
         if ($faked instanceof Collection) {
             return $faked->firstOrFail();
@@ -600,6 +614,7 @@ final readonly class WebhookManager
             $payload,
             null,
             $this->rateLimitDelayFor($subscription),
+            $envelope,
         );
     }
 
@@ -805,7 +820,9 @@ final readonly class WebhookManager
 
     /**
      * Replay a delivery. A fresh log entry is created but the original event id is
-     * kept, so a consumer that deduplicates on it treats this as the same event.
+     * kept, so a consumer that deduplicates on it treats this as the same event. The
+     * envelope carries the fields the first delivery added beside the four, with the
+     * `created_at` of the replay.
      *
      * @throws DeliveryRefused when the endpoint is no longer active — a replay must not
      *                         reach an endpoint its tenant switched off.
@@ -819,14 +836,15 @@ final readonly class WebhookManager
         }
 
         $payload = $delivery->rehydratedPayload();
+        $envelope = $delivery->envelopeFields();
 
-        $faked = $this->recordedInstead(new Collection([$subscription]), $delivery->event_type, $delivery->event_id, $payload);
+        $faked = $this->recordedInstead(new Collection([$subscription]), $delivery->event_type, $delivery->event_id, $payload, $envelope);
 
         if ($faked instanceof Collection) {
             return $faked->firstOrFail();
         }
 
-        return $this->deliver($subscription, $delivery->event_type, $delivery->event_id, $payload);
+        return $this->deliver($subscription, $delivery->event_type, $delivery->event_id, $payload, envelope: $envelope);
     }
 
     /**
@@ -880,8 +898,9 @@ final readonly class WebhookManager
      *
      * @param  array<array-key, mixed>  $data
      * @param  array{payload: array<array-key, mixed>, disk: string|null, path: string|null, sha256: string|null}|null  $logged
+     * @param  array<string, bool|float|int|string>  $envelope  the fields the envelope carries beside the four
      */
-    private function deliver(WebhookSubscription $subscription, string $eventType, string $eventId, array $data, ?array $logged = null, int $delaySeconds = 0): WebhookDelivery
+    private function deliver(WebhookSubscription $subscription, string $eventType, string $eventId, array $data, ?array $logged = null, int $delaySeconds = 0, array $envelope = []): WebhookDelivery
     {
         // The log stores the raw event payload, not the transformed body: a redelivery
         // re-runs the transform over the raw payload and so reproduces the exact same
@@ -893,8 +912,8 @@ final readonly class WebhookManager
         // the outbox, the row and its call are written in one transaction, so they exist together or not at all, and
         // the outbox's sweep sends a call whose own job never ran.
         $delivery = $this->config->platformDeliversThroughTheOutbox()
-            ? WebhookConnection::db()->transaction(fn (): WebhookDelivery => $this->written($subscription, $eventType, $eventId, $data, $logged, $delaySeconds, true))
-            : $this->written($subscription, $eventType, $eventId, $data, $logged, $delaySeconds, false);
+            ? WebhookConnection::db()->transaction(fn (): WebhookDelivery => $this->written($subscription, $eventType, $eventId, $data, $logged, $delaySeconds, true, $envelope))
+            : $this->written($subscription, $eventType, $eventId, $data, $logged, $delaySeconds, false, $envelope);
 
         if ($delaySeconds > 0) {
             Event::dispatch(new WebhookDeliveryRateLimited($delivery, $delaySeconds));
@@ -908,10 +927,11 @@ final readonly class WebhookManager
      *
      * @param  array<array-key, mixed>  $data
      * @param  array{payload: array<array-key, mixed>, disk: string|null, path: string|null, sha256: string|null}  $logged
+     * @param  array<string, bool|float|int|string>  $envelope  the fields the envelope carries beside the four
      */
-    private function written(WebhookSubscription $subscription, string $eventType, string $eventId, array $data, array $logged, int $delaySeconds, bool $outboxed): WebhookDelivery
+    private function written(WebhookSubscription $subscription, string $eventType, string $eventId, array $data, array $logged, int $delaySeconds, bool $outboxed, array $envelope): WebhookDelivery
     {
-        $delivery = $this->newDelivery($subscription, $eventType, $eventId, $logged);
+        $delivery = $this->newDelivery($subscription, $eventType, $eventId, $logged, $envelope);
         $delivery->save();
 
         // Index the new row for Scout. The log is written through the base model, which never
@@ -926,7 +946,7 @@ final readonly class WebhookManager
         // large payload leaves the delivery itself unchanged.
         $outbound = $this->transformFor($subscription, $data);
 
-        $this->dispatchCall($subscription, $delivery, $eventType, $eventId, $outbound, $delaySeconds, $outboxed);
+        $this->dispatchCall($subscription, $delivery, $eventType, $eventId, $outbound, $delaySeconds, $outboxed, $envelope);
 
         return $delivery;
     }
@@ -937,9 +957,13 @@ final readonly class WebhookManager
      * The tenant/identity and outcome columns are guarded, so the row is written with forceFill
      * rather than mass-assignment — the log is engine-owned, never populated from host input.
      *
+     * The envelope's fields are written only where there are any, so a delivery without them is the
+     * row it was before the column existed.
+     *
      * @param  array{payload: array<array-key, mixed>, disk: string|null, path: string|null, sha256: string|null}  $logged
+     * @param  array<string, bool|float|int|string>  $envelope  the fields the envelope carries beside the four
      */
-    private function newDelivery(WebhookSubscription $subscription, string $eventType, string $eventId, array $logged): WebhookDelivery
+    private function newDelivery(WebhookSubscription $subscription, string $eventType, string $eventId, array $logged, array $envelope): WebhookDelivery
     {
         $delivery = WebhookDelivery::resolve();
         $delivery->forceFill([
@@ -956,6 +980,10 @@ final readonly class WebhookManager
             'attempt' => 0,
         ]);
 
+        if ($envelope !== []) {
+            $delivery->forceFill(['envelope' => $envelope]);
+        }
+
         return $delivery;
     }
 
@@ -966,9 +994,10 @@ final readonly class WebhookManager
      *
      * @param  Collection<int, WebhookSubscription>  $subscriptions
      * @param  array<array-key, mixed>  $payload
+     * @param  array<string, bool|float|int|string>  $envelope  the fields the envelope carries beside the four
      * @return Collection<int, WebhookDelivery>|null
      */
-    private function recordedInstead(Collection $subscriptions, string $eventType, string $eventId, array $payload): ?Collection
+    private function recordedInstead(Collection $subscriptions, string $eventType, string $eventId, array $payload, array $envelope = []): ?Collection
     {
         $fake = WebhookFake::active();
 
@@ -976,12 +1005,12 @@ final readonly class WebhookManager
             return null;
         }
 
-        $fake->record(new FakedWebhook($eventType, $payload, $subscriptions));
+        $fake->record(new FakedWebhook($eventType, $payload, $subscriptions, envelope: $envelope));
 
         $logged = ['payload' => $payload, 'disk' => null, 'path' => null, 'sha256' => null];
 
         return $subscriptions
-            ->map(fn (WebhookSubscription $subscription): WebhookDelivery => $this->newDelivery($subscription, $eventType, $eventId, $logged))
+            ->map(fn (WebhookSubscription $subscription): WebhookDelivery => $this->newDelivery($subscription, $eventType, $eventId, $logged, $envelope))
             ->values();
     }
 
@@ -1089,15 +1118,16 @@ final readonly class WebhookManager
 
     /**
      * @param  array<array-key, mixed>  $data
+     * @param  array<string, bool|float|int|string>  $fields  the fields the envelope carries after the four
      */
-    private function dispatchCall(WebhookSubscription $subscription, WebhookDelivery $delivery, string $eventType, string $eventId, array $data, int $delaySeconds, bool $outboxed): void
+    private function dispatchCall(WebhookSubscription $subscription, WebhookDelivery $delivery, string $eventType, string $eventId, array $data, int $delaySeconds, bool $outboxed, array $fields): void
     {
         $envelope = [
             'id' => $eventId,
             'type' => $eventType,
             'created_at' => now()->toISOString(),
             'data' => $data,
-        ];
+        ] + $fields;
 
         // The message id is the event id, so the Standard Webhooks webhook-id header
         // matches the delivery-log event_id and a receiver can dedupe a redelivery.

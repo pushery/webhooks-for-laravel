@@ -304,7 +304,7 @@ final class PayloadTransformEditor extends Component
     /**
      * The error the sample field shows while its JSON cannot be read, or null while it
      * can. Without it the only signal a malformed sample gives is both preview panes
-     * quietly collapsing to an empty object — which reads as "my transform rules broke
+     * collapsing to an empty object without an error — which reads as "my transform rules broke
      * the payload" rather than "my sample has a stray comma". An empty field is not an
      * error: it is nothing to preview yet.
      */

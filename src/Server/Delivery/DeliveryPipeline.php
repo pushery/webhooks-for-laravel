@@ -19,6 +19,7 @@ use Pushery\Webhooks\Server\Exceptions\UnknownSecretsResolver;
 use Pushery\Webhooks\Server\Exceptions\UnknownSignatureScheme;
 use Pushery\Webhooks\Server\Signing\ResolvesDeliverySecrets;
 use Pushery\Webhooks\Server\Signing\SecretResolver;
+use Pushery\Webhooks\Support\Settings;
 use Throwable;
 
 /**
@@ -75,6 +76,13 @@ final readonly class DeliveryPipeline
             // says it once.
             return AttemptOutcome::finalFailure(null, $exception);
         } catch (Throwable $exception) {
+            // An exception the host names under `core.passes_through` is no failure of this
+            // attempt, the end of the host's time budget for example. It leaves unchanged, and no
+            // attempt, error or endpoint counter records it.
+            if ((new Settings)->passesThrough($exception)) {
+                throw $exception;
+            }
+
             // Every other way the transport can fail is a retryable delivery failure — and
             // the net has to be this wide, because the type a failure arrives as depends on the
             // Laravel version beside this package. Up to 13.25 only Guzzle's ConnectException,
@@ -100,7 +108,7 @@ final readonly class DeliveryPipeline
             return AttemptOutcome::retryable(null, $exception);
         }
 
-        return match ($this->classifier->classify($response, $data->retryableProblemTypes())) {
+        return match ($this->classifier->classify($response, $data->retryableProblemTypes(), $data->finalProblemTypes())) {
             Disposition::Succeeded => AttemptOutcome::succeeded($response),
             Disposition::Retryable => AttemptOutcome::retryable($response, null),
             Disposition::FinalFailure => AttemptOutcome::finalFailure($response, null),

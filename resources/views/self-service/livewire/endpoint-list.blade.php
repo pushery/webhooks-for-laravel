@@ -23,7 +23,7 @@
          follows the row action, so one deletion keeps one symbol. A present null still drops it. --}}
     'delete_confirm' => config('webhooks.ui.row_action_icons.delete_confirm', config('webhooks.ui.row_action_icons.delete')),
 ])
-{{-- Below `sm` each row stands as a card, through the table's `stack-below`: the column headers leave the
+{{-- Below `sm` each row becomes a card, through the table's `stack-below`: the column headers leave the
      screen and stay for assistive technology, each value names its column in front of it, and the row
      actions stand as the card's foot. Five columns and six row actions do not fit beside each other on a
      phone, and the sideways scroll that answered it before put the health badge behind the screen's edge.

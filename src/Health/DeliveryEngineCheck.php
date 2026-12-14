@@ -14,6 +14,7 @@ use Pushery\Webhooks\Database\PartitionManager;
 use Pushery\Webhooks\Enums\DeliveryStatus;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Platform\Health\HealthStatus;
+use Pushery\Webhooks\Platform\Tenancy\OutboundTenants;
 use Pushery\Webhooks\Server\Models\WebhookOutboxEntry;
 use Pushery\Webhooks\Server\Models\WebhookServerDelivery;
 use Pushery\Webhooks\Support\LocalizedNumber;
@@ -47,6 +48,11 @@ use Spatie\Health\Checks\Result;
  * Every read is bounded below on `created_at`, so on PostgreSQL only the monthly partitions it
  * reaches are scanned. Of the deliveries the result carries counts, never a payload, a URL or an
  * error text. The one sentence in it the package did not write is the remedy a host names.
+ *
+ * Under a tenant scope (`webhooks.platform.tenant_scope`) every count it takes through
+ * `webhook_deliveries` and `webhook_subscriptions` is read once on the connection as it is and
+ * once in the context of each tenant, and added up, so a row level security policy on those
+ * tables hides no tenant's rows from it.
  */
 final class DeliveryEngineCheck extends Check
 {
@@ -468,8 +474,8 @@ final class DeliveryEngineCheck extends Check
      *
      * The delivery log keeps whole UTC months: `webhooks:partition-maintenance` drops or deletes what
      * lies before the first day of the month `retention_months` back, so the bound is that day as the
-     * command computed it a day ago. Rows a row level security policy hides from a connection without
-     * a tenant are not counted.
+     * command computed it a day ago. Under a tenant scope its rows are counted in the context of each
+     * tenant as well, where a row level security policy shows them.
      *
      * @return array<string, int>
      */
@@ -478,10 +484,11 @@ final class DeliveryEngineCheck extends Check
         $dayAgo = CarbonImmutable::now('UTC')->subDay();
         $cutoff = $dayAgo->startOfMonth()->subMonths(new Settings()->retentionMonths());
 
+        $before = Timestamp::forDialect(WebhookConnection::dialect(), $cutoff);
         $rows = [
-            'delivery log' => WebhookConnection::db()->table('webhook_deliveries')
-                ->where('created_at', '<', Timestamp::forDialect(WebhookConnection::dialect(), $cutoff))
-                ->count(),
+            'delivery log' => OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
+                ->where('created_at', '<', $before)
+                ->count()),
         ];
 
         if (Config::boolean('webhooks.client.enabled', false)) {
@@ -580,25 +587,23 @@ final class DeliveryEngineCheck extends Check
             $select[] = ConditionalCount::of("status = '{$status->value}'").' AS '.$status->value;
         }
 
-        $row = (array) WebhookConnection::db()->selectOne(
-            'SELECT '.implode(', ', $select).' FROM webhook_deliveries WHERE created_at >= ?',
-            [$since],
-        );
+        $sql = 'SELECT '.implode(', ', $select).' FROM webhook_deliveries WHERE created_at >= ?';
+        $rows = OutboundTenants::each(static fn (): array => (array) WebhookConnection::db()->selectOne($sql, [$since]));
 
         return [
-            'succeeded' => $this->countIn($row, 'succeeded'),
-            'failed' => $this->countIn($row, 'failed'),
-            'exhausted' => $this->countIn($row, 'exhausted'),
-            'refused' => $this->countIn($row, 'refused'),
-            'pending' => $this->countIn($row, 'pending'),
+            'succeeded' => $this->countAcross($rows, 'succeeded'),
+            'failed' => $this->countAcross($rows, 'failed'),
+            'exhausted' => $this->countAcross($rows, 'exhausted'),
+            'refused' => $this->countAcross($rows, 'refused'),
+            'pending' => $this->countAcross($rows, 'pending'),
         ];
     }
 
     private function disabledEndpoints(): int
     {
-        return WebhookConnection::db()->table('webhook_subscriptions')
+        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_subscriptions')
             ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
-            ->count();
+            ->count());
     }
 
     /**
@@ -611,11 +616,11 @@ final class DeliveryEngineCheck extends Check
     {
         [$from, $until] = $this->agedRange($limitMinutes);
 
-        return WebhookConnection::db()->table('webhook_deliveries')
+        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
             ->where('status', DeliveryStatus::Pending->value)
             ->where('created_at', '>=', $from)
             ->where('created_at', '<', $until)
-            ->count();
+            ->count());
     }
 
     /**
@@ -627,14 +632,14 @@ final class DeliveryEngineCheck extends Check
     {
         [$from, $until] = $this->agedRange($limitMinutes);
 
-        return WebhookConnection::db()->table('webhook_deliveries')
+        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
             ->join('webhook_subscriptions', 'webhook_subscriptions.id', '=', 'webhook_deliveries.subscription_id')
             ->where('webhook_deliveries.status', DeliveryStatus::Failed->value)
             ->where('webhook_deliveries.created_at', '>=', $from)
             ->where('webhook_deliveries.created_at', '<', $until)
             ->where('webhook_subscriptions.is_active', true)
             ->whereNull('webhook_subscriptions.disabled_at')
-            ->count();
+            ->count());
     }
 
     /**
@@ -662,14 +667,16 @@ final class DeliveryEngineCheck extends Check
      */
     private function breakerDisabledEndpoints(): int
     {
-        $rows = WebhookConnection::db()->table('webhook_subscriptions')
-            ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
-            ->get()
-            ->all();
+        return OutboundTenants::sum(static function (): int {
+            $rows = WebhookConnection::db()->table('webhook_subscriptions')
+                ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
+                ->get()
+                ->all();
 
-        return WebhookSubscription::model()::hydrate($rows)
-            ->filter(static fn (WebhookSubscription $subscription): bool => $subscription->wasAutoDisabled())
-            ->count();
+            return WebhookSubscription::model()::hydrate($rows)
+                ->filter(static fn (WebhookSubscription $subscription): bool => $subscription->wasAutoDisabled())
+                ->count();
+        });
     }
 
     /**
@@ -678,11 +685,27 @@ final class DeliveryEngineCheck extends Check
      */
     private function failingEndpoints(): int
     {
-        return WebhookConnection::db()->table('webhook_subscriptions')
+        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_subscriptions')
             ->where('is_active', true)
             ->whereNull('disabled_at')
             ->where('health_status', HealthStatus::Failing->value)
-            ->count();
+            ->count());
+    }
+
+    /**
+     * One count added up over the aggregate rows of every pass.
+     *
+     * @param  list<array<mixed>>  $rows
+     */
+    private function countAcross(array $rows, string $column): int
+    {
+        $count = 0;
+
+        foreach ($rows as $row) {
+            $count += $this->countIn($row, $column);
+        }
+
+        return $count;
     }
 
     /**

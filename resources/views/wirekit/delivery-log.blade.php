@@ -150,7 +150,7 @@
             :description="__('webhooks::management.empty.no_deliveries.description')"
         />
     @else
-        {{-- Below sm each delivery stands as a card and each value as a line that names its column: as a
+        {{-- Below sm each delivery becomes a card and each value a line that names its column: as a
              table its seven columns needed a sideways scroll on a phone. --}}
         <x-wirekit::table
             id="wh-delivery-log-table"

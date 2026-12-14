@@ -412,8 +412,8 @@ class SubscriptionManager extends Component
         try {
             // Re-vet the (possibly changed) destination before repointing the endpoint.
             // Without this an edit would be the way around the guard that vets a
-            // registration: register a public URL, then quietly move the row to an
-            // internal one.
+            // registration: register a public URL, then move the row to an
+            // internal one with an edit nobody vets.
             Container::getInstance()->make(SsrfGuard::class)->resolveAndPin($this->url);
         } catch (BlockedDestination|HostUnresolvable) {
             $this->addError('url', __('webhooks::management.validation.url.blocked'));

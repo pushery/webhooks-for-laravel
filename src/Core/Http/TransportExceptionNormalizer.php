@@ -42,7 +42,7 @@ use Throwable;
  * of `ResponseTransferException`, which guzzle 8 also raises for a response whose framing is
  * malformed. Those are different events and want opposite treatment: a framing rejection concerns a
  * response that arrived complete, a timeout concerns one that did not. A check written one level up
- * would quietly turn an aborted transfer into a delivery carrying a truncated body.
+ * would turn an aborted transfer into a delivery carrying a truncated body, with no error.
  *
  * On guzzle 7 the whole class is a no-op by construction: `ResponseTimeoutException` does not
  * exist there, and `instanceof` against a missing class is `false` without autoloading or

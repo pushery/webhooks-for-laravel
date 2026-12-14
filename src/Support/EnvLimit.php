@@ -9,7 +9,7 @@ namespace Pushery\Webhooks\Support;
  *
  * `env()` hands back a string, and the casts that turn it into a number accept too much: `(int)`
  * makes 0 of `abc`, of `0.5` and of `.5`, and keeps `-3`, so a typo in a timeout or a rate limit
- * would quietly switch it off or make it absurd. Here only a whole number counts. One below the
+ * would switch it off or make it absurd without a word. Here only a whole number counts. One below the
  * floor takes the shipped default, and so does anything that is no whole number, an empty value
  * and an unset variable.
  *

@@ -90,7 +90,7 @@ final readonly class DashboardTenant
     /**
      * The owner-less-only scope. Deliberately FALSE for all-tenants: that scope has no owner
      * identity either, so a `! $identity instanceof TenantIdentity` test would call it global
-     * and quietly hand a caller the wrong answer about what it can see.
+     * and hand a caller the wrong answer about what it can see, with no error.
      */
     public function isGlobal(): bool
     {

@@ -116,6 +116,9 @@ final class PendingWebhook
     /** @var list<string> */
     private array $retryableProblemTypes = [];
 
+    /** @var list<string> */
+    private array $finalProblemTypes = [];
+
     private ?string $orderingKey = null;
 
     private ?BackoffStrategy $backoff = null;
@@ -464,6 +467,32 @@ final class PendingWebhook
     }
 
     /**
+     * Treat a 4xx answer as final only where its body is an RFC 9457 problem document of one of these types, and retry
+     * every other 4xx the way a 5xx is retried. For a receiver that names each refusal of its own with a type of its
+     * own: a 4xx without one came from something in front of it, such as a route missing during a deploy, a size limit
+     * or a firewall, and says nothing about the event. An entry ending in `*` matches every type that begins with what
+     * comes before it, such as `urn:example:problem:*`. A type `retryableProblemTypes()` names is retried all the same,
+     * and so is a status the configuration retries. An empty list makes every 4xx final again.
+     *
+     * @param  list<string>  $types
+     */
+    #[NoDiscard]
+    public function finalProblemTypes(array $types): self
+    {
+        foreach ($types as $type) {
+            if (trim($type) === '' || $type === '*') {
+                throw new InvalidArgumentException('A problem type is the `type` of a problem document, a URI, so it cannot be empty, and a prefix names at least the beginning of one.');
+            }
+
+            if (str_contains(substr($type, 0, -1), '*')) {
+                throw new InvalidArgumentException("A problem type matches by its beginning only with a `*` at its end, and \"{$type}\" has one elsewhere.");
+            }
+        }
+
+        return tap(clone $this, fn (self $call): array => $call->finalProblemTypes = array_values(array_unique($types)));
+    }
+
+    /**
      * Send this delivery in order with every other delivery to the same URL under the same key:
      * one at a time, in the order they were dispatched, each only after the one before it
      * succeeded. A delivery that ends without success holds the stream until it is resent or
@@ -672,6 +701,7 @@ final class PendingWebhook
                 ? null
                 : Crypt::encryptString($this->bearerToken),
             bearerTokenResolver: $this->bearerTokenResolver,
+            finalProblemTypes: $this->finalProblemTypes,
         );
     }
 

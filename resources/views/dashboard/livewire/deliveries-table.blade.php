@@ -37,24 +37,6 @@
         />
     </div>
 
-    {{-- Below sm the deliveries stand as cards and the header row is out of sight, with the buttons
-         that sort the columns, so the sort stands above the cards. From sm up the headers sort. --}}
-    <div class="mb-[var(--space-wk-sm)] grid grid-cols-2 items-start gap-[var(--padding-wk-x-md)] sm:hidden" data-wh-sort-fields>
-        <x-wirekit::select name="sortField" wire:model.live="sortField" :label="__('webhooks::dashboard.sort.field')">
-            <option value="created_at">{{ __('webhooks::dashboard.table.when') }}</option>
-            <option value="event_type">{{ __('webhooks::dashboard.table.event') }}</option>
-            <option value="status">{{ __('webhooks::dashboard.table.status') }}</option>
-            <option value="attempt">{{ __('webhooks::dashboard.table.attempt') }}</option>
-            <option value="response_code">{{ __('webhooks::dashboard.table.code') }}</option>
-            <option value="duration_ms">{{ __('webhooks::dashboard.table.duration') }}</option>
-        </x-wirekit::select>
-
-        <x-wirekit::select name="sortDirection" wire:model.live="sortDirection" :label="__('webhooks::dashboard.sort.direction')">
-            <option value="asc">{{ __('webhooks::dashboard.sort.ascending') }}</option>
-            <option value="desc">{{ __('webhooks::dashboard.sort.descending') }}</option>
-        </x-wirekit::select>
-    </div>
-
     @if ($deliveries->isEmpty())
         {{-- Outlined: this empty state stands on its own in the page body, not inside a
              card, so it needs its own chrome to read as a placeholder. --}}
@@ -65,8 +47,9 @@
             :description="__('webhooks::dashboard.empty.no_deliveries_found.description')"
         />
     @else
-        {{-- Below sm each delivery stands as a card and each value as a line that names its column: as a
-             table its seven columns needed a sideways scroll on a phone. --}}
+        {{-- Below sm each delivery becomes a card and each value a line that names its column: as a
+             table its seven columns needed a sideways scroll on a phone. The heads that sort stand as a
+             row of buttons above the cards there. --}}
         <x-wirekit::table
             id="wh-dash-deliveries-table"
             hoverable

@@ -120,7 +120,7 @@ final class BodyDecoder
      * `parse_str` reports success either way, so the two ways it loses fields are asked about
      * directly. Over `max_input_vars` it keeps the first N and raises a warning, which is the
      * only report there is — the handler below is what turns that report into a refusal, since
-     * a payload quietly missing two thirds of a delivery is worse than one reported unread: a
+     * a payload missing two thirds of a delivery without a word is worse than one reported unread: a
      * handler acts on it. Past its nesting ceiling it drops the field too, and warns only while
      * display_errors is off, which Laravel switches off everywhere except in tests. The call
      * runs with it off, so a body that lost an over-nested field is refused like an over-long
