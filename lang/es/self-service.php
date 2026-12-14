@@ -40,6 +40,8 @@ return [
         'as_of' => 'Actualizado',
         'actions' => 'Acciones',
     ],
+    // The two sort fields of a copy of the endpoint health board published from 3.41.0 or earlier.
+    // The shipped view sorts through the column heads above its cards.
     'sort' => [
         'field' => 'Ordenar por',
         'direction' => 'Orden',

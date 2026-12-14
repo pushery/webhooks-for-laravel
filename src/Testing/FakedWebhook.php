@@ -19,12 +19,14 @@ final readonly class FakedWebhook
      * @param  array<array-key, mixed>  $payload  the event data the call was given; for a send through the Server layer, its body decoded from JSON, or empty when the body is not JSON
      * @param  Collection<int, WebhookSubscription>  $subscriptions  the endpoints a call to the manager was for, which for `dispatch()` is every endpoint that listens, possibly none; empty for a send through the Server layer
      * @param  WebhookDeliveryData|null  $delivery  what a send through the Server layer would have queued, with its URL, its body and its headers; null for a call to the manager
+     * @param  array<string, bool|float|int|string>  $envelope  the fields a call to the manager added to the envelope beside `id`, `type`, `created_at` and `data`, in their order; empty when it added none and for a send through the Server layer
      */
     public function __construct(
         public ?string $eventType,
         public array $payload,
         public Collection $subscriptions,
         public ?WebhookDeliveryData $delivery = null,
+        public array $envelope = [],
     ) {}
 
     /**

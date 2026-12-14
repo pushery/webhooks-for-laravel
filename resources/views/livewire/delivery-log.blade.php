@@ -117,7 +117,7 @@
          overflow container clips an absolutely positioned element only when it is that
          element's containing block, so without it the header stays where its column lands and
          widens the document whenever the table is wider than the screen. --}}
-    {{-- Below sm each row stands as a card: the header row moves out of sight, every value is a line
+    {{-- Below sm each row becomes a card: the header row moves out of sight, every value is a line
          that starts with the name of its column, drawn from the cell's data-label and silent to a
          screen reader, which hears the column header as in the table, and the actions stand as the
          card's last row. The roles are written out because some browsers stop exposing a table

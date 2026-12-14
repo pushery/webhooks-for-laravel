@@ -17,7 +17,7 @@ use Pushery\Webhooks\Models\WebhookDelivery;
  * Redelivery is allowed when the delivery belongs to the acting tenant and — when a
  * host has defined a finer-grained 'webhooks.manage' ability — that ability passes.
  * With no such ability defined, tenant ownership alone authorizes, so the dashboard
- * is usable turnkey while a host can still tighten it.
+ * works without further setup while a host can still tighten it.
  *
  * Across tenants that default is reversed. The ability that opens the cross-tenant scope
  * is a read ability, granted to support staff so they can see what was sent, and a replay

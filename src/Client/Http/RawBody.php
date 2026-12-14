@@ -15,7 +15,7 @@ use Pushery\Webhooks\Client\Verification\InboundVerifier;
  * needs the bytes: a provider that verifies through a callback API checks the document it
  * sent, so the verifier has to send back exactly that document.
  *
- * Re-encoding is where this goes wrong, and it goes wrong quietly. `$request->json()->all()`
+ * Re-encoding is where this goes wrong, and it goes wrong without an error. `$request->json()->all()`
  * followed by `json_encode` is not the delivery: `/` comes back as `\/`, non-ASCII as
  * `\uXXXX`, and key order is not guaranteed to survive. The provider then answers about a
  * different document — with HTTP 200 and a negative verdict. Nothing throws, nothing logs,

@@ -8,7 +8,7 @@ use RuntimeException;
 
 /**
  * Thrown when the Server is configured to sign asymmetrically but no key material is
- * available. Signing must never degrade silently — a delivery that quietly went out
+ * available. Signing must never degrade silently — a delivery that went out
  * under the wrong key (or unsigned) is worse than one that never left — so the
  * misconfiguration surfaces here, loudly, at the moment a call is built.
  */

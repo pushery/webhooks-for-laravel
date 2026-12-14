@@ -1221,7 +1221,7 @@ final class WebhookConfig
     /**
      * The idempotency driver, validated at load. Only 'redis+db' (default) and 'db' are known;
      * a typo would otherwise pass silently, and because usesFastPathDedupe() keys on a 'redis'
-     * substring it would quietly disable the cache fast path — a silent performance regression
+     * substring it would disable the cache fast path — a silent performance regression
      * under a retry storm, with no error. Fails loudly here like the other config keys do.
      *
      * @param  mixed  $dedupe  a value of the source's config entry, which a host may have written as any type

@@ -54,7 +54,7 @@ trait HasZonedTimestamps
      * wrong instant: under Europe/Berlin, `'2026-07-12 14:30:00'` landed as 14:30Z instead of
      * 12:30Z, two hours from where PostgreSQL put the identical line of host code, with nothing
      * red to notice. The parent also reads a numeric string as the unix timestamp it is, which
-     * the column's parser cannot — that case did not diverge quietly, it threw out of a setter.
+     * the column's parser cannot — that case did not diverge unnoticed, it threw out of a setter.
      */
     public function fromDateTime($value): ?string
     {

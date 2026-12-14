@@ -21,6 +21,7 @@ use Pushery\Webhooks\Database\Concerns\UsesWebhookConnection;
 use Pushery\Webhooks\Database\Factories\WebhookOutboxEntryFactory;
 use Pushery\Webhooks\Enums\OutboxEntryState;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
+use Pushery\Webhooks\Server\Outbox;
 
 /**
  * An entry of the transactional outbox: one webhook, written in the transaction of the change it
@@ -65,7 +66,9 @@ class WebhookOutboxEntry extends Model
     use HasFactory;
 
     use HasZonedTimestamps;
-    use MassPrunable;
+    use MassPrunable {
+        pruneAll as private pruneEntries;
+    }
     use Replaceable;
     use ScopesByTimestamp;
     use UsesWebhookConnection;
@@ -131,6 +134,19 @@ class WebhookOutboxEntry extends Model
                 '<=',
                 $this->boundTimestamp(Date::now()->subDays(Config::integer('webhooks.server.outbox.prune_after_days', 14))),
             );
+    }
+
+    /**
+     * Prune the entries, then the counter rows of the streams in which no entry stands any more,
+     * and return how many entries went.
+     */
+    public function pruneAll(int $chunkSize = 1000): int
+    {
+        $pruned = $this->pruneEntries($chunkSize);
+
+        app(Outbox::class)->pruneEmptyStreams($chunkSize);
+
+        return $pruned;
     }
 
     protected static function newFactory(): WebhookOutboxEntryFactory

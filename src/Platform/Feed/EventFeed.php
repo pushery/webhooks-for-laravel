@@ -75,16 +75,36 @@ final readonly class EventFeed
         $last = $page->last();
 
         return new EventFeedPage(
-            array_values($page->map(static fn (WebhookDelivery $delivery): array => [
-                'id' => $delivery->event_id,
-                'type' => $delivery->event_type,
-                // Carbon answers null only for a year outside 0 to 9999, which no stored delivery has.
-                'created_at' => $delivery->created_at->toISOString() ?? '',
-                'data' => $shape($delivery->rehydratedPayload()),
-            ])->all()),
+            array_values($page->map(static fn (WebhookDelivery $delivery): array => self::eventOf($delivery, $shape))->all()),
             $last instanceof WebhookDelivery ? FeedCursor::at($last)->encode() : $after,
             $rows->count() > $limit,
         );
+    }
+
+    /**
+     * One event of a page: the envelope the endpoint receives, the fields its dispatch added
+     * following `data`.
+     *
+     * @param  Closure(array<array-key, mixed>): array<array-key, mixed>  $shape
+     * @return array{id: string, type: string, created_at: string, data: array<array-key, mixed>, ...<string, bool|float|int|string>}
+     */
+    private static function eventOf(WebhookDelivery $delivery, Closure $shape): array
+    {
+        /**
+         * The four come first and keep their values: `+` adds only a field that takes none of their
+         * names, and a dispatch refuses one that does.
+         *
+         * @var array{id: string, type: string, created_at: string, data: array<array-key, mixed>, ...<string, bool|float|int|string>} $event
+         */
+        $event = [
+            'id' => $delivery->event_id,
+            'type' => $delivery->event_type,
+            // Carbon answers null only for a year outside 0 to 9999, which no stored delivery has.
+            'created_at' => $delivery->created_at->toISOString() ?? '',
+            'data' => $shape($delivery->rehydratedPayload()),
+        ] + $delivery->envelopeFields();
+
+        return $event;
     }
 
     /**

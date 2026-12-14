@@ -47,7 +47,7 @@ final class ForgeryProtectedRoutes
      * `gatherMiddleware()` returns whatever the host wrote — a class name, an alias, or a
      * subclass they swapped in — so the comparison below is against a string either way. Written
      * as `::class` rather than as a literal so a framework rename is a compile error here instead
-     * of a check that quietly stops matching.
+     * of a check that stops matching without an error.
      */
     private const string FORGERY = PreventRequestForgery::class;
 

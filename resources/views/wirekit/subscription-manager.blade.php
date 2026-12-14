@@ -162,7 +162,7 @@
              programmatically, and focus-return-to then points at an element that refuses it —
              which behaves exactly like declaring nothing at all.
 
-             Below sm each endpoint stands as a card and each value as a line that names its column, as
+             Below sm each endpoint becomes a card and each value a line that names its column, as
              the portal's endpoint list does. --}}
         <x-wirekit::table
             id="wh-subscriptions-table"

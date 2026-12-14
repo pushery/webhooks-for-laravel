@@ -495,7 +495,7 @@ final class EndpointDeliveries extends Component
      * names one the tenant actually owns.
      *
      * The endpoint filter is resolved through the owner-scoped endpoint lookup rather than
-     * used as a bare where(): a tampered id then 404s instead of quietly producing an empty
+     * used as a bare where(): a tampered id then 404s instead of producing an empty
      * list that looks like an answer. The owner pair stays on the query even once an
      * endpoint id narrows it — the pair is the isolation guarantee, and the index that
      * serves the narrowed read is chosen by the planner either way.
@@ -619,7 +619,7 @@ final class EndpointDeliveries extends Component
      * to this endpoint") is just as untrue there.
      *
      * Decided here rather than in the view, so a filter added later is one line from being
-     * counted rather than a sentence that quietly goes stale.
+     * counted rather than a sentence that goes stale unnoticed.
      */
     private function emptyStateKey(): string
     {

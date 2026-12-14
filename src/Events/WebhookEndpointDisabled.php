@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pushery\Webhooks\Events;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Queue\SerializesModels;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\WebhookManager;
@@ -24,8 +25,12 @@ use Pushery\Webhooks\WebhookManager;
  *
  * The actor is null whenever no user is authenticated; see {@see WebhookEndpointRegistered} for
  * what that means.
+ *
+ * Fired inside a database transaction, it reaches its listeners once that transaction commits,
+ * and never if it rolls back. The portal's endpoint form saves inside the transaction that locks
+ * and compares the endpoint's row, so a listener reads the change as it was stored.
  */
-final readonly class WebhookEndpointDisabled
+final readonly class WebhookEndpointDisabled implements ShouldDispatchAfterCommit
 {
     use SerializesModels;
 

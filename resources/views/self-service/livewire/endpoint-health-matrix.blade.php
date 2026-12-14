@@ -48,23 +48,10 @@
             :description="__('webhooks::self-service.empty.no_endpoints_health.description')"
         />
     @else
-        {{-- Below sm the header row is out of sight with the buttons that sort the board, so the sort
-             stands above the cards. From sm up the headers sort. --}}
-        <div class="grid grid-cols-2 items-start gap-[var(--padding-wk-x-md)] sm:hidden" data-wh-sort-fields>
-            <x-wirekit::select name="sortField" wire:model.live="sortField" :label="__('webhooks::self-service.sort.field')">
-                <option value="score">{{ __('webhooks::self-service.table.score') }}</option>
-                <option value="status">{{ __('webhooks::self-service.table.status') }}</option>
-            </x-wirekit::select>
-
-            <x-wirekit::select name="sortDirection" wire:model.live="sortDirection" :label="__('webhooks::self-service.sort.direction')">
-                <option value="desc">{{ __('webhooks::self-service.sort.descending') }}</option>
-                <option value="asc">{{ __('webhooks::self-service.sort.ascending') }}</option>
-            </x-wirekit::select>
-        </div>
-
-        {{-- Below sm each endpoint stands as a card and each value as a line that names its column, as
+        {{-- Below sm each endpoint becomes a card and each value a line that names its column, as
              the endpoint list does: as a table the eight columns needed a sideways scroll on a phone,
-             and the endpoint's address broke letter by letter in its narrow column. --}}
+             and the endpoint's address broke letter by letter in its narrow column. The heads that sort
+             stand as a row of buttons above the cards there. --}}
         <x-wirekit::table
             id="wh-portal-health-table"
             hoverable

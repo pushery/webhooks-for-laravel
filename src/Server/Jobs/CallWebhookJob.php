@@ -71,7 +71,7 @@ final class CallWebhookJob implements ShouldQueueAfterCommit
      *
      * Public alongside the headroom, so {@see JobTimeoutBudget} applies this arithmetic rather than
      * a copy of it. The check it performs is whether this timeout can reach the queue's
-     * `retry_after` — a number written twice would make it quietly wrong in the direction that
+     * `retry_after` — a number written twice would make it wrong in the direction that
      * reports nothing.
      */
     public const int MINIMUM_TIMEOUT = 30;

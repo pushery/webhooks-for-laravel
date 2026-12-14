@@ -6,7 +6,7 @@ description: >
   and switch on only the layers the application needs.
 license: MIT
 metadata:
-  author: pushery
+  author: "PUSHERY"
 ---
 
 # Webhooks for Laravel
@@ -106,7 +106,8 @@ application never enabled.
 | --- | --- |
 | `webhooks-migrations` | Platform: subscriptions + the delivery log |
 | `webhooks-client-migrations` | Client: `webhook_calls` |
-| `webhooks-server-migrations` | Standalone persistence: `webhook_server_deliveries` |
+| `webhooks-server-migrations` | Server: `webhook_server_deliveries` for persistence, `webhook_delivery_streams` for ordered delivery |
+| `webhooks-outbox-migrations` | The outbox: `webhook_outbox` and `webhook_outbox_streams` |
 | `webhooks-dashboard-migrations` | The dashboard's hourly materialized view |
 
 Publishing migrations is itself optional: left alone, every enabled layer
@@ -375,10 +376,11 @@ outbox while `server.outbox.enabled`. An
 application with a database per tenant sets `schedule.enabled` to `false` and runs
 these commands from its own tenant loop.
 
-On a database or a file cache store, schedule the pruning of the package's expired
-cache keys as well. Those stores delete an expired key only when it is read again,
-and the receiver keeps a key for every delivery id and the outbound rate limit one
-for every minute a subscription sends in, which nothing reads again:
+On a database, a file or a storage cache store, or a failover store that writes to
+one of them, schedule the pruning of the package's expired cache keys as well. Those
+stores delete an expired key only when it is read again, and the receiver keeps a key
+for every delivery id and the outbound rate limit one for every minute a subscription
+sends in, which nothing reads again:
 
 ```php
 use Illuminate\Support\Facades\Schedule;
@@ -454,9 +456,11 @@ class NotifyInvoicePaid
 }
 ```
 
-Platform stays on, so the delivery is recorded in the log and the customer's
-endpoint gets health scoring for free. Turning Platform off as well would drop
-the tables and keep the sender.
+A delivery sent with `PendingWebhook` reaches neither the Platform's delivery
+log nor its endpoint health: both cover the deliveries the Platform fans out to
+its subscriptions. `WEBHOOKS_SERVER_PERSISTENCE_ENABLED=true` records each
+direct delivery in `webhook_server_deliveries` instead. Turning Platform off as
+well keeps the sender and creates none of the Platform's tables.
 
 A monitoring application that reads a status endpoint each customer enters, with the
 customer's token:

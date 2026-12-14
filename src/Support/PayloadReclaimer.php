@@ -157,7 +157,7 @@ final class PayloadReclaimer
         // It cannot make the scan cheap: `payload_disk` carries no index on either engine, and
         // adding one would cost the delivery log's hot insert path for a sweep that is manual,
         // unscheduled and meant to run off-peak. That trade is named in the command's docblock
-        // instead of being made quietly here.
+        // instead of being made here without a word.
         // The tables, not the models: this is the one reader in the package that must not go through
         // `webhooks.models`. What is built here is the set of paths something still
         // references, and every object outside it is deleted. A host's subclass may carry a global

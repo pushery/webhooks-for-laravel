@@ -18,7 +18,7 @@ use Pushery\Webhooks\Models\WebhookSubscription;
  *
  * Neither secret travels on the event, and that is deliberate. An event is broadcast to
  * every listener, serialized into queue payloads and frequently logged wholesale; a
- * package that puts signing material on one has quietly moved the secret into every one of
+ * package that puts signing material on one has moved the secret into every one of
  * those places. A listener that genuinely needs the value can read it from the
  * subscription it is handed.
  *

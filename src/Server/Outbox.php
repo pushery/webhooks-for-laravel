@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Server;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
@@ -236,17 +237,83 @@ final readonly class Outbox
      * and reads the counter the first one committed. So a sequence is handed out only after every
      * lower one of its stream is committed or rolled back, and the relay cannot send an entry
      * while an earlier one of its stream is still being written.
+     *
+     * The row of a stream in which no entry stands can be deleted by pruneEmptyStreams() between the
+     * two statements. The update then counts nothing, and the stream starts again at 1, as a new
+     * stream does: no entry is left in it that a lower number could stand before.
      */
     private function nextSequence(string $stream): int
     {
         $connection = WebhookConnection::db();
 
         $connection->table(self::STREAMS_TABLE)->insertOrIgnore(['stream' => $stream, 'last_sequence' => 0]);
-        $connection->table(self::STREAMS_TABLE)->where('stream', $stream)->increment('last_sequence');
+
+        if ($connection->table(self::STREAMS_TABLE)->where('stream', $stream)->increment('last_sequence') === 0) {
+            $connection->table(self::STREAMS_TABLE)->insertOrIgnore(['stream' => $stream, 'last_sequence' => 0]);
+            $connection->table(self::STREAMS_TABLE)->where('stream', $stream)->increment('last_sequence');
+        }
 
         $sequence = $connection->table(self::STREAMS_TABLE)->where('stream', $stream)->value('last_sequence');
 
         return is_numeric($sequence) ? (int) $sequence : 1;
+    }
+
+    /**
+     * Delete the counter row of every stream in which no entry stands any more, and return how many
+     * went. The scheduled prune of the entries calls it after them, so the counters do not outgrow
+     * the entries they numbered.
+     *
+     * Each row is locked before its stream is read, with the lock nextSequence() takes to count. A
+     * stream that receives an entry meanwhile keeps its row: either the recording transaction holds
+     * the row and the prune reads its entry once that transaction commits, or the prune holds the
+     * row and the recording transaction finds it gone and starts the stream again at 1.
+     *
+     * @internal
+     */
+    public function pruneEmptyStreams(int $chunkSize = 1000): int
+    {
+        $connection = WebhookConnection::db();
+        $entries = WebhookOutboxEntry::model()::query()->getModel()->getTable();
+        $deleted = 0;
+        $after = '';
+
+        do {
+            $empty = [];
+
+            $streams = $connection->table(self::STREAMS_TABLE)
+                ->where('stream', '>', $after)
+                ->whereNotExists(static function (Builder $query) use ($entries): void {
+                    $query->selectRaw('1')->from($entries)->whereColumn($entries.'.stream', self::STREAMS_TABLE.'.stream');
+                })
+                ->orderBy('stream')
+                ->limit($chunkSize)
+                ->pluck('stream');
+
+            foreach ($streams as $stream) {
+                if (is_string($stream)) {
+                    $empty[] = $stream;
+                }
+            }
+
+            foreach ($empty as $stream) {
+                $gone = $connection->transaction(static function () use ($connection, $entries, $stream): int {
+                    if ($connection->table(self::STREAMS_TABLE)->where('stream', $stream)->lockForUpdate()->value('stream') === null) {
+                        return 0;
+                    }
+
+                    if ($connection->table($entries)->where('stream', $stream)->exists()) {
+                        return 0;
+                    }
+
+                    return $connection->table(self::STREAMS_TABLE)->where('stream', $stream)->delete();
+                });
+
+                $deleted += $gone;
+                $after = $stream;
+            }
+        } while (count($streams) === $chunkSize);
+
+        return $deleted;
     }
 
     /**

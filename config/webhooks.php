@@ -22,8 +22,10 @@ return [
     |
     | 'ddl_connection' is the connection webhooks:partition-maintenance creates,
     | attaches and drops partitions of the delivery log through, and drains its
-    | default partition with, and the one webhooks:owner-key-type reads and
-    | changes the owner_id columns on. Null uses the connection above, or its direct
+    | default partition with, the one webhooks:owner-key-type reads and changes
+    | the owner_id columns on, and the one webhooks:refresh-metrics refreshes the
+    | dashboard's materialized view through, which only its owner, or a role
+    | granted MAINTAIN on it, may refresh. Null uses the connection above, or its direct
     | endpoint where the application gives it one (a `direct` key on a PostgreSQL
     | connection, which Laravel's migrator runs the migrations through). Set it
     | where the application's runtime role does not own the tables and the owner
@@ -54,6 +56,10 @@ return [
     | connection). Left on, the maintenance would run only on the central database and
     | never on a tenant's — the delivery log grows unbounded and the dashboard reads
     | empty. The commands themselves are unchanged either way.
+    |
+    | A host that keeps its tenants in one database under row level security keeps
+    | the schedule on and names a tenant scope instead ('platform.tenant_scope'), so
+    | the commands that read a tenant's endpoints reach them in its context.
     |
     */
 
@@ -127,6 +133,14 @@ return [
             'published_ips' => [],
             'proxy' => env('WEBHOOKS_EGRESS_PROXY'),
         ],
+
+        // Exceptions that end the work they interrupt rather than fail the step they interrupt,
+        // the end of a time budget your scheduler enforces for example. A delivery attempt and the
+        // sweeps webhooks:refresh-endpoint-health and webhooks:revoke-rotated-secrets throw such
+        // an exception on unchanged instead of counting a failed attempt or a failed endpoint. A
+        // class named here matches its subclasses as well, and an exception that carries one in
+        // its chain of previous exceptions.
+        'passes_through' => [],
     ],
 
     /*
@@ -375,6 +389,15 @@ return [
         // schema migration, not a runtime toggle. A subscription with a null (global)
         // owner works under every setting.
         'owner_key_type' => env('WEBHOOKS_OWNER_KEY_TYPE', 'bigint'),
+
+        // A class implementing Pushery\Webhooks\Platform\Tenancy\OutboundTenantScope, for an
+        // application that keeps webhook_subscriptions and webhook_deliveries in one database
+        // under a row level security policy by tenant. webhooks:revoke-rotated-secrets,
+        // webhooks:refresh-endpoint-health and DeliveryEngineCheck then read the endpoints and
+        // deliveries once on the connection as it is and once inside the scope's run() for each
+        // tenant it lists, and the check adds its counts up. Null, the default, reads them on the
+        // connection as it is, which under such a policy shows no tenant's rows.
+        'tenant_scope' => null,
 
         // The catalog also decides what may be registered. While it is empty — the shipped
         // state — it constrains nothing and a subscription may name any event type. Write
@@ -1055,7 +1078,7 @@ return [
         // It takes precedence over 'operator' when both are on, and it is gated by its own
         // ability (below) on top of the route's view-webhook-dashboard middleware. If that
         // ability is defined and the acting user fails it, the dashboard denies the request
-        // rather than quietly falling back to a narrower scope — a support screen that
+        // rather than falling back to a narrower scope without saying so — a support screen that
         // silently shrinks to the handful of owner-less rows is the failure this exists to
         // prevent, and it shows no error while doing it.
         'all_tenants' => EnvFlag::protection(env('WEBHOOKS_DASHBOARD_ALL_TENANTS', false), false),

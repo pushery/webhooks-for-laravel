@@ -177,7 +177,7 @@
          place the WireKit rendering's dialog returns focus to. Without it focus falls to the
          document body, and a keyboard or screen-reader reader starts again at the top of the
          page. --}}
-    {{-- Below sm each row stands as a card: the header row moves out of sight, every value is a line
+    {{-- Below sm each row becomes a card: the header row moves out of sight, every value is a line
          that starts with the name of its column, drawn from the cell's data-label and silent to a
          screen reader, which hears the column header as in the table, and the actions stand as the
          card's last row. The roles are written out because some browsers stop exposing a table

@@ -86,9 +86,10 @@ final class DeliveriesTable extends Component
     }
 
     /**
-     * The two sort fields shown on a narrow screen, where the rows stand as cards and the column
-     * headers that sort them are out of sight, set these two properties directly. The query clamps
-     * both, as it does for every value the browser can write.
+     * A copy of the view published from 3.41.0 or earlier shows two sort fields above the cards on
+     * a narrow screen, and they set these two properties directly. The page starts over as it does
+     * for a press on a column head. The query clamps both, as it does for every value the browser
+     * can write.
      */
     public function updatingSortField(): void
     {

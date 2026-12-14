@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Search;
 
+use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Str;
 use Laravel\Scout\Builder;
+use Laravel\Scout\Engines\DatabaseEngine;
 use Laravel\Scout\Searchable;
+use LogicException;
 use Pushery\Webhooks\Core\Http\ErrorMessageRedactor;
 use Pushery\Webhooks\Database\OwnerKeyType;
 use Pushery\Webhooks\Support\Settings;
@@ -21,7 +26,9 @@ use Pushery\Webhooks\Support\Settings;
  */
 trait SearchableDelivery
 {
-    use Searchable;
+    use Searchable {
+        search as protected searchThroughScout;
+    }
 
     /**
      * The queryable projection of a delivery for the search index. Only
@@ -58,12 +65,62 @@ trait SearchableDelivery
     }
 
     /**
+     * Loads the endpoint of every delivery in a batch with one query before the batch is indexed.
+     *
+     * The projection above reads the endpoint's URL. Scout passes every batch through this method:
+     * on an import, in its queued indexing job, and before the collection engine filters a search.
+     * Without it each delivery would load its endpoint on its own, one query per row, and a host
+     * that prevents lazy loading would get an exception instead. The whole endpoint row is loaded,
+     * as reading the relation does, because the models keep it: unless Scout queues, a delivery a
+     * host saves is indexed as that same model.
+     *
+     * @param  BaseCollection<array-key, mixed>  $models
+     * @return BaseCollection<array-key, mixed>
+     */
+    public function makeSearchableUsing(BaseCollection $models): BaseCollection
+    {
+        if ($models instanceof EloquentCollection) {
+            $models->loadMissing('subscription');
+        }
+
+        return $models;
+    }
+
+    /**
      * Whether this row should be written to the search index. Gated by
      * webhooks.search.enabled, so with search off nothing is ever indexed.
      */
     public function shouldBeSearchable(): bool
     {
         return new Settings()->searchEnabled();
+    }
+
+    /**
+     * Starts a Scout search over the delivery log.
+     *
+     * Scout's database engine searches the table columns that toSearchableArray() names, and the
+     * projection above holds the endpoint's URL and a payload excerpt, which are no columns of the
+     * log. A search through that engine is refused here with that reason, rather than failing
+     * where the engine reads the projection of an empty model.
+     *
+     * @return Builder<static>
+     *
+     * @throws LogicException when the model is searched through Scout's database engine
+     */
+    public static function search(string $query = '', ?Closure $callback = null): Builder
+    {
+        $search = static::searchThroughScout($query, $callback);
+
+        if ($search->model->searchableUsing() instanceof DatabaseEngine) {
+            throw new LogicException(
+                "Scout's database engine cannot search the delivery log. It searches the table columns "
+                .'that toSearchableArray() names, and the log indexes the endpoint\'s URL and a payload '
+                .'excerpt, which are no columns of its table. Use an engine that keeps its own index, such '
+                .'as Meilisearch, or the collection engine for a small log.',
+            );
+        }
+
+        return $search;
     }
 
     /**

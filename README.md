@@ -18,7 +18,7 @@
 [![Code style: Pint](https://img.shields.io/badge/code%20style-pint-orange.svg)](https://laravel.com/docs/pint)
 ![Tested on: PostgreSQL + MySQL](https://img.shields.io/badge/tested%20on-PostgreSQL%20%2B%20MySQL-336791.svg)
 
-An all-in-one, config-gated webhooks toolkit for Laravel. It **sends** signed
+A webhooks toolkit for Laravel, gated by config. It **sends** signed
 outbound webhooks, **receives** and verifies inbound ones, gives your customers a
 **self-service** portal to manage their own endpoints, and puts an **observability**
 dashboard over the whole delivery log — and you switch on only the layers you need.

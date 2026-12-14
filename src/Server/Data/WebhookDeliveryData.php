@@ -36,10 +36,10 @@ use RuntimeException;
  * the same URL under the same key, {@see self::$retryForSeconds} replaces the number of
  * tries with a time to keep trying, and {@see self::$retryUntil} is the moment that time
  * ends. {@see self::$retryableProblemTypes} names the problem types a 4xx answer is retried
- * for, and {@see self::$secretsResolver} the class each attempt asks for its secrets in place
- * of the sealed ones. {@see self::$encryptedBearerToken} is the bearer token every attempt sends,
+ * for, {@see self::$finalProblemTypes} the ones a 4xx is final for, and {@see self::$secretsResolver}
+ * the class each attempt asks for its secrets in place of the sealed ones. {@see self::$encryptedBearerToken} is the bearer token every attempt sends,
  * sealed like the secret, and {@see self::$bearerTokenResolver} the class each attempt asks for one
- * instead. A job queued by an earlier version carries none of these seven, nor
+ * instead. A job queued by an earlier version carries none of these eight, nor
  * {@see self::$streamWaits}: a readonly property the serialized job never had stays
  * uninitialized when it is unserialized, so they are read through the methods below, which
  * answer the defaults for such a job instead of throwing in the worker.
@@ -61,6 +61,7 @@ final readonly class WebhookDeliveryData
      * @param  ?string  $encryptedBearerToken  the bearer token every attempt sends, sealed, or null for none
      * @param  ?class-string<ResolvesBearerTokens>  $bearerTokenResolver  the class each attempt asks for its bearer
      *                                                                    token, or null to send the sealed one
+     * @param  ?list<string>  $finalProblemTypes  the problem types a 4xx answer is final for, null where every 4xx is
      */
     public function __construct(
         public string $messageId,
@@ -86,6 +87,7 @@ final readonly class WebhookDeliveryData
         public ?string $secretsResolver = null,
         public ?string $encryptedBearerToken = null,
         public ?string $bearerTokenResolver = null,
+        public ?array $finalProblemTypes = null,
     ) {}
 
     /**
@@ -142,6 +144,17 @@ final readonly class WebhookDeliveryData
     public function retryableProblemTypes(): array
     {
         return $this->retryableProblemTypes ?? [];
+    }
+
+    /**
+     * The problem types a 4xx answer of this delivery is final for, each as written or, ending in `*`, a prefix. Empty
+     * where the delivery names none, and then every 4xx the configuration does not retry is final.
+     *
+     * @return list<string>
+     */
+    public function finalProblemTypes(): array
+    {
+        return $this->finalProblemTypes ?? [];
     }
 
     /**
@@ -326,6 +339,7 @@ final readonly class WebhookDeliveryData
             secretsResolver: $this->secretsResolver(),
             encryptedBearerToken: $encryptedBearerToken,
             bearerTokenResolver: $this->bearerTokenResolver(),
+            finalProblemTypes: $this->finalProblemTypes(),
         );
     }
 }
