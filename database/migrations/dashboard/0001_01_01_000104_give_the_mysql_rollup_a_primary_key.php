@@ -31,6 +31,12 @@ return new
 #[NoSqlOnDriver('pgsql', reason: 'on PostgreSQL the rollup is a materialized view, which takes no primary key')]
 class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -46,9 +52,9 @@ class extends Migration
             return;
         }
 
-        $connection = DB::connection($this->getConnection());
+        $connection = DB::connection();
 
-        if (! TableLookup::exists('webhook_delivery_hourly', $this->getConnection())) {
+        if (! TableLookup::exists('webhook_delivery_hourly')) {
             return;
         }
 
@@ -72,7 +78,7 @@ class extends Migration
             ."WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'webhook_delivery_hourly' AND INDEX_NAME = 'webhook_delivery_hourly_uidx'",
         ));
 
-        Schema::connection($this->getConnection())->table('webhook_delivery_hourly', static function (Blueprint $table) use ($unique): void {
+        Schema::table('webhook_delivery_hourly', static function (Blueprint $table) use ($unique): void {
             $table->primary(['owner_type', 'owner_id', 'bucket']);
 
             if ($unique > 0) {

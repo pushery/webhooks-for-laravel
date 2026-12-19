@@ -395,8 +395,10 @@ return [
         // under a row level security policy by tenant. webhooks:revoke-rotated-secrets,
         // webhooks:refresh-endpoint-health and DeliveryEngineCheck then read the endpoints and
         // deliveries once on the connection as it is and once inside the scope's run() for each
-        // tenant it lists, and the check adds its counts up. Null, the default, reads them on the
-        // connection as it is, which under such a policy shows no tenant's rows.
+        // tenant it lists, and the check adds its counts up. webhooks:outbox reads and writes the
+        // rows of a delivery in the context of the tenant whose context shows its endpoint, and
+        // sends the request outside it. Null, the default, reads them on the connection as it is,
+        // which under such a policy shows no tenant's rows.
         'tenant_scope' => null,
 
         // The catalog also decides what may be registered. While it is empty — the shipped
@@ -793,9 +795,9 @@ return [
         // than an oversight. What bounds an incoming body is your PHP installation's
         // post_max_size; this package adds nothing on top.
         //
-        // The cost is worth knowing: a large delivery is stored inline in the row and carried a
-        // second time in the job that goes on the queue, so on a Redis queue it is the Redis
-        // server's memory too. It takes your shared secret to send one, so this is not an
+        // What it costs: a large delivery is stored inline in the row and carried a second time
+        // in the job that goes on the queue, so on a Redis queue it is the Redis server's memory
+        // too. It takes your shared secret to send one, so this is not an
         // anonymous flood -- the ordinary case is a producer attaching a document by mistake.
         //
         // Two levers, and they answer different halves. 'large_payload' below moves a big body

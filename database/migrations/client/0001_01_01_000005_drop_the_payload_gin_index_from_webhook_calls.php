@@ -37,6 +37,12 @@ class extends Migration
 {
     private const string INDEX = 'webhook_calls_payload_gin';
 
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -52,16 +58,16 @@ class extends Migration
             return;
         }
 
-        if (! Schema::connection($this->getConnection())->hasIndex(TableLookup::qualified('webhook_calls', $this->getConnection()), self::INDEX)) {
+        if (! Schema::hasIndex(TableLookup::qualified('webhook_calls'), self::INDEX)) {
             return;
         }
 
-        $table = TableLookup::qualified('webhook_calls', $this->getConnection());
+        $table = TableLookup::qualified('webhook_calls');
         $index = str_contains($table, '.')
             ? $this->quoted(Str::before($table, '.')).'.'.$this->quoted(self::INDEX)
             : $this->quoted(self::INDEX);
 
-        DB::connection($this->getConnection())->statement('DROP INDEX '.$index);
+        DB::connection()->statement('DROP INDEX '.$index);
     }
 
     /**
@@ -73,14 +79,14 @@ class extends Migration
             return;
         }
 
-        if (Schema::connection($this->getConnection())->hasIndex(TableLookup::qualified('webhook_calls', $this->getConnection()), self::INDEX)) {
+        if (Schema::hasIndex(TableLookup::qualified('webhook_calls'), self::INDEX)) {
             return;
         }
 
-        $table = TableLookup::qualified('webhook_calls', $this->getConnection());
+        $table = TableLookup::qualified('webhook_calls');
 
-        DB::connection($this->getConnection())->statement(
-            'CREATE INDEX '.self::INDEX.' ON '.DB::connection($this->getConnection())->getQueryGrammar()->wrapTable($table).' USING gin (payload jsonb_path_ops)',
+        DB::connection()->statement(
+            'CREATE INDEX '.self::INDEX.' ON '.DB::connection()->getQueryGrammar()->wrapTable($table).' USING gin (payload jsonb_path_ops)',
         );
     }
 

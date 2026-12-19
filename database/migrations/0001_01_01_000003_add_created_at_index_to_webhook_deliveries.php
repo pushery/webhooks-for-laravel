@@ -39,6 +39,12 @@ return new
 #[NoSqlOnDriver('mysql', reason: 'the MySQL table has carried webhook_deliveries_created_idx since it was created, so only PostgreSQL needs it added')]
 class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -57,7 +63,7 @@ class extends Migration
 
         // IF NOT EXISTS so this is idempotent against a fresh install (whose create-table
         // migration already made it) and against a host that added the index by hand.
-        DB::connection($this->getConnection())->statement(
+        DB::connection()->statement(
             'CREATE INDEX IF NOT EXISTS webhook_deliveries_created_idx ON webhook_deliveries (created_at)'
         );
     }
@@ -68,6 +74,6 @@ class extends Migration
             return;
         }
 
-        DB::connection($this->getConnection())->statement('DROP INDEX IF EXISTS webhook_deliveries_created_idx');
+        DB::connection()->statement('DROP INDEX IF EXISTS webhook_deliveries_created_idx');
     }
 };

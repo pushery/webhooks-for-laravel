@@ -31,8 +31,10 @@ use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Platform\Delivery\SubscriptionDeliveryGate;
 use Pushery\Webhooks\Platform\Health\RefreshEndpointHealthOnDelivery;
 use Pushery\Webhooks\Platform\Policies\WebhookSubscriptionPolicy;
+use Pushery\Webhooks\Platform\Tenancy\TenantDeliveryContext;
 use Pushery\Webhooks\Platform\Transform\DeclarativePayloadTransformer;
 use Pushery\Webhooks\Platform\Transform\PayloadTransformer;
+use Pushery\Webhooks\Server\Delivery\DeliveryContext;
 use Pushery\Webhooks\Server\Delivery\DeliveryGate;
 use Pushery\Webhooks\Server\Delivery\HoldsDeliveries;
 use Pushery\Webhooks\Support\LanguageFallbackLoader;
@@ -140,6 +142,10 @@ final class WebhooksServiceProvider extends ServiceProvider
         // The same gate holds the deliveries of an endpoint whose attempts keep failing. That is bound apart from the
         // gate, so a gate the application wraps with extend() to refuse more deliveries keeps the hold.
         $this->app->singleton(HoldsDeliveries::class, SubscriptionDeliveryGate::class);
+
+        // The outbox sends every retry from a sweep that runs in no tenant's context. Under a tenant scope, the
+        // relay reads and writes a delivery's rows in the context of the tenant whose context shows its endpoint.
+        $this->app->singleton(DeliveryContext::class, TenantDeliveryContext::class);
 
         // Keep the delivery log and circuit breaker in step with the delivery engine
         // by translating its lifecycle events into row updates.

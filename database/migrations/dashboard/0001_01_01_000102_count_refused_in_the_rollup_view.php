@@ -39,6 +39,12 @@ return new
 #[NoSqlOnDriver('mysql', reason: 'the MySQL rollup query already counts a refused delivery; only the PostgreSQL materialized view left it out')]
 class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -54,7 +60,7 @@ class extends Migration
             return;
         }
 
-        $connection = DB::connection($this->getConnection());
+        $connection = DB::connection();
 
         // A host that has not run the create migration yet has nothing to correct — it will get
         // the fixed definition from that file directly.
@@ -67,7 +73,7 @@ class extends Migration
         // The digest column is optional and follows the extension, exactly as in the create
         // migration: a box without tdigest keeps a view without the column, and rebuilding must
         // not silently add or drop it.
-        $digest = TdigestExtension::isInstalled($this->getConnection())
+        $digest = TdigestExtension::isInstalled()
             ? ",\n                tdigest(duration_ms, 100)                                   AS latency_digest"
             : '';
 
@@ -124,7 +130,7 @@ class extends Migration
      */
     private function bucketExpression(): string
     {
-        $connection = DB::connection($this->getConnection());
+        $connection = DB::connection();
         $reported = $connection->scalar("SELECT current_setting('server_version_num')");
         $version = is_numeric($reported) ? (int) $reported : 0;
 

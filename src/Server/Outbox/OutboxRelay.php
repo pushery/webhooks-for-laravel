@@ -16,6 +16,8 @@ use Pushery\Webhooks\Core\Http\ErrorMessageRedactor;
 use Pushery\Webhooks\Core\Http\TransportResponse;
 use Pushery\Webhooks\Enums\OutboxEntryState;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
+use Pushery\Webhooks\Server\Delivery\AttemptOutcome;
+use Pushery\Webhooks\Server\Delivery\DeliveryContext;
 use Pushery\Webhooks\Server\Delivery\DeliveryGate;
 use Pushery\Webhooks\Server\Delivery\DeliveryPipeline;
 use Pushery\Webhooks\Server\Delivery\Disposition;
@@ -29,6 +31,7 @@ use Pushery\Webhooks\Server\Events\WebhookAttemptSucceeded;
 use Pushery\Webhooks\Server\Events\WebhookOutboxEntryGivenUp;
 use Pushery\Webhooks\Server\Events\WebhookOutboxEntryOverdue;
 use Pushery\Webhooks\Server\Events\WebhookOutboxEntryRefused;
+use Pushery\Webhooks\Server\Exceptions\DeliveryContextUnavailable;
 use Pushery\Webhooks\Server\Exceptions\DeliveryRefused;
 use Pushery\Webhooks\Server\Models\WebhookOutboxEntry;
 use Throwable;
@@ -44,6 +47,10 @@ use UnexpectedValueException;
  * relays running at once never send the same entry, and a relay that dies mid-attempt leaves the
  * entry to the next turn once the claim has run out. Nothing holds a transaction open across an
  * HTTP request.
+ *
+ * Where a host's policy shows an endpoint only in the context of its tenant, the gate and the
+ * events of an attempt run in that context, through {@see DeliveryContext}, and the request
+ * between them outside it.
  *
  * The attempt raises the same events a queued delivery does, so the standalone delivery log, the
  * telemetry and a host's own listeners see an outbox attempt like any other. The outbox adds its
@@ -68,6 +75,7 @@ final readonly class OutboxRelay
     public function __construct(
         private DeliveryPipeline $pipeline,
         private DeliveryGate $gate,
+        private DeliveryContext $context,
     ) {}
 
     /**
@@ -204,6 +212,15 @@ final readonly class OutboxRelay
         return $token;
     }
 
+    /**
+     * Attempt the entry once, under the claim the token names.
+     *
+     * The gate, the events of the attempt and its outcome read and write the endpoint, its health and the delivery's
+     * log row, which a host's policy may show only in the context of the endpoint's tenant. They run in the context the
+     * delivery's rows are seen in, and the request between them runs outside it, so no transaction that context opens
+     * is held across the request. An entry whose context cannot be told now keeps its claim and is tried again once
+     * the claim has run out.
+     */
     private function send(WebhookOutboxEntry $entry, string $token): void
     {
         $attempt = $entry->attempts + 1;
@@ -219,19 +236,54 @@ final readonly class OutboxRelay
             return;
         }
 
-        // Asked the moment before the attempt, as a queued delivery asks it: an endpoint disabled
-        // or removed while the entry waited must not receive it.
+        try {
+            $context = $this->context->of($data);
+        } catch (DeliveryContextUnavailable $unavailable) {
+            report($unavailable);
+
+            return;
+        }
+
+        if (! $this->context->run($context, fn (): bool => $this->start($entry, $token, $data, $attempt))) {
+            return;
+        }
+
+        $outcome = $this->pipeline->attempt($data);
+
+        $this->context->run($context, function () use ($entry, $token, $data, $attempt, $outcome): void {
+            $this->conclude($entry, $token, $data, $attempt, $outcome);
+        });
+    }
+
+    /**
+     * Ask the gate the moment before the attempt, as a queued delivery asks it, and announce the attempt. Returns
+     * whether it goes ahead: an endpoint disabled or removed while the entry waited must not receive it.
+     */
+    private function start(WebhookOutboxEntry $entry, string $token, WebhookDeliveryData $data, int $attempt): bool
+    {
         $refusal = $this->gate->refusalFor($data);
 
         if ($refusal !== null) {
             $this->refuse($entry, $token, $data, $attempt, null, DeliveryRefused::because($refusal));
 
-            return;
+            return false;
         }
 
         event(new WebhookAttemptStarting($data, $attempt));
 
-        $outcome = $this->pipeline->attempt($data);
+        return true;
+    }
+
+    /**
+     * Write the outcome of the attempt onto the entry, and raise the events a queued delivery raises for it.
+     */
+    private function conclude(
+        WebhookOutboxEntry $entry,
+        string $token,
+        WebhookDeliveryData $data,
+        int $attempt,
+        AttemptOutcome $outcome,
+    ): void {
         $response = $outcome->response;
 
         if ($outcome->disposition === Disposition::Succeeded && $response instanceof TransportResponse) {

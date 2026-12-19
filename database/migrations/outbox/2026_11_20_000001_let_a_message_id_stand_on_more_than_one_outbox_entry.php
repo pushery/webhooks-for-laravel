@@ -29,6 +29,12 @@ return new class extends Migration
 
     private const string INDEX = 'webhook_outbox_message_id_index';
 
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -38,11 +44,10 @@ return new class extends Migration
     {
         DatabaseRequirement::ensure($this->getConnection());
 
-        $schema = Schema::connection($this->getConnection());
-        $unique = $schema->hasIndex(TableLookup::qualified('webhook_outbox', $this->getConnection()), self::UNIQUE);
-        $plain = $schema->hasIndex(TableLookup::qualified('webhook_outbox', $this->getConnection()), self::INDEX);
+        $unique = Schema::hasIndex(TableLookup::qualified('webhook_outbox'), self::UNIQUE);
+        $plain = Schema::hasIndex(TableLookup::qualified('webhook_outbox'), self::INDEX);
 
-        $schema->table('webhook_outbox', static function (Blueprint $blueprint) use ($unique, $plain): void {
+        Schema::table('webhook_outbox', static function (Blueprint $blueprint) use ($unique, $plain): void {
             if ($unique) {
                 $blueprint->dropUnique(self::UNIQUE);
             }
@@ -58,11 +63,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        $schema = Schema::connection($this->getConnection());
-        $unique = $schema->hasIndex(TableLookup::qualified('webhook_outbox', $this->getConnection()), self::UNIQUE);
-        $plain = $schema->hasIndex(TableLookup::qualified('webhook_outbox', $this->getConnection()), self::INDEX);
+        $unique = Schema::hasIndex(TableLookup::qualified('webhook_outbox'), self::UNIQUE);
+        $plain = Schema::hasIndex(TableLookup::qualified('webhook_outbox'), self::INDEX);
 
-        $schema->table('webhook_outbox', static function (Blueprint $blueprint) use ($unique, $plain): void {
+        Schema::table('webhook_outbox', static function (Blueprint $blueprint) use ($unique, $plain): void {
             if ($plain) {
                 $blueprint->dropIndex(self::INDEX);
             }

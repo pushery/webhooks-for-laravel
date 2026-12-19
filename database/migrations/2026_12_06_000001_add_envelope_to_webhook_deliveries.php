@@ -24,6 +24,12 @@ use Pushery\Webhooks\Support\WebhookConnection;
  */
 return new class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -33,37 +39,33 @@ return new class extends Migration
     {
         DatabaseRequirement::ensure($this->getConnection());
 
-        $schema = Schema::connection($this->getConnection());
-
-        if ($schema->hasColumn(TableLookup::qualified('webhook_deliveries', $this->getConnection()), 'envelope')) {
+        if (Schema::hasColumn(TableLookup::qualified('webhook_deliveries'), 'envelope')) {
             return;
         }
 
         MigrationLocks::bound();
 
-        $schema->table('webhook_deliveries', static function (Blueprint $table): void {
+        Schema::table('webhook_deliveries', static function (Blueprint $table): void {
             $table->text('envelope')->nullable();
         });
     }
 
     public function down(): void
     {
-        $schema = Schema::connection($this->getConnection());
-
-        if (! $schema->hasColumn(TableLookup::qualified('webhook_deliveries', $this->getConnection()), 'envelope')) {
+        if (! Schema::hasColumn(TableLookup::qualified('webhook_deliveries'), 'envelope')) {
             return;
         }
 
         // The fields are part of the signed body a receiver got, and a redelivery reads them from this
         // column. So the rollback refuses while any delivery carries one, and drops the column of a log
         // that holds none.
-        if ($schema->getConnection()->table('webhook_deliveries')->whereNotNull('envelope')->exists()) {
+        if (Schema::getConnection()->table('webhook_deliveries')->whereNotNull('envelope')->exists()) {
             throw new RuntimeException('Refusing to roll back the envelope fields of webhook deliveries: a delivery carries fields its receiver got in the signed body, and a redelivery would send it without them. Export the deliveries and remove the column by hand if it has to go.');
         }
 
         MigrationLocks::bound();
 
-        $schema->table('webhook_deliveries', static function (Blueprint $table): void {
+        Schema::table('webhook_deliveries', static function (Blueprint $table): void {
             $table->dropColumn('envelope');
         });
     }

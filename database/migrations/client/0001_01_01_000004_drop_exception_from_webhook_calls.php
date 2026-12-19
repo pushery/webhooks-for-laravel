@@ -38,6 +38,12 @@ use Pushery\Webhooks\Support\WebhookConnection;
  */
 return new class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -49,11 +55,11 @@ return new class extends Migration
         // unsupported engine here rather than through a raw error further down.
         DatabaseRequirement::ensure($this->getConnection());
 
-        if (! Schema::connection($this->getConnection())->hasColumn(TableLookup::qualified('webhook_calls', $this->getConnection()), 'exception')) {
+        if (! Schema::hasColumn(TableLookup::qualified('webhook_calls'), 'exception')) {
             return;
         }
 
-        Schema::connection($this->getConnection())->table('webhook_calls', function (Blueprint $table): void {
+        Schema::table('webhook_calls', function (Blueprint $table): void {
             $table->dropColumn('exception');
         });
     }
@@ -65,13 +71,13 @@ return new class extends Migration
      */
     public function down(): void
     {
-        if (Schema::connection($this->getConnection())->hasColumn(TableLookup::qualified('webhook_calls', $this->getConnection()), 'exception')) {
+        if (Schema::hasColumn(TableLookup::qualified('webhook_calls'), 'exception')) {
             return;
         }
 
         $mysql = Dialect::for($this->getConnection()) === Dialect::MySql;
 
-        Schema::connection($this->getConnection())->table('webhook_calls', function (Blueprint $table) use ($mysql): void {
+        Schema::table('webhook_calls', function (Blueprint $table) use ($mysql): void {
             $mysql
                 ? $table->mediumText('exception')->nullable()
                 : $table->text('exception')->nullable();

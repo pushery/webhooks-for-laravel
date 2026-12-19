@@ -16,6 +16,11 @@ use Closure;
  * the policy has to show each row in exactly one of them: a row of a tenant only in that tenant's context, and a row
  * of no tenant only outside every tenant's context.
  *
+ * `webhooks:outbox` sends a delivery whose endpoint the connection as it is does not show in the context of the tenant
+ * whose context shows it. It looks for the endpoint inside run() for the tenant that showed it last, then for each
+ * tenant tenants() lists, and enters run() for that tenant twice per attempt, before the request and after it, so the
+ * request runs outside any transaction run() opens.
+ *
  * run() opens a transaction on the package's connection and sets what the policy reads, local to that transaction, so
  * the context ends with it and never carries over to the next transaction a pooled connection serves:
  *
