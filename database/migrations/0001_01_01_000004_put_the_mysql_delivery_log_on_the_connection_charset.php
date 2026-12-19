@@ -31,6 +31,12 @@ return new
 #[NoSqlOnDriver('pgsql', reason: 'only a MySQL delivery log can hold columns on a character set other than the connection\'s; PostgreSQL stores every text column in the database encoding')]
 class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -46,12 +52,12 @@ class extends Migration
             return;
         }
 
-        $connection = DB::connection($this->getConnection());
+        $connection = DB::connection();
         $charset = $connection->getConfig('charset');
         $collation = $connection->getConfig('collation');
         $collation = is_string($collation) && $collation !== '' ? $collation : null;
 
-        if (! is_string($charset) || $charset === '' || ! TableLookup::exists('webhook_deliveries', $this->getConnection())) {
+        if (! is_string($charset) || $charset === '' || ! TableLookup::exists('webhook_deliveries')) {
             return;
         }
 
@@ -76,7 +82,7 @@ class extends Migration
 
         $connection->statement('alter table webhook_deliveries default character set '.$charset.($collation === null ? '' : " collate '{$collation}'"));
 
-        Schema::connection($this->getConnection())->table('webhook_deliveries', static function (Blueprint $table) use ($charset, $collation): void {
+        Schema::table('webhook_deliveries', static function (Blueprint $table) use ($charset, $collation): void {
             foreach ([
                 $table->mediumText('payload_type')->storedAs('json_unquote(json_extract(payload, \'$.type\'))'),
                 $table->string('payload_disk')->nullable(),

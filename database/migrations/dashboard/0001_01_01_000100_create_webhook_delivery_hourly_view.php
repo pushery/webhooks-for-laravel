@@ -27,6 +27,12 @@ return new class extends Migration
         $this->createPostgres();
     }
 
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -74,7 +80,7 @@ return new class extends Migration
         // box without tdigest — the view omits the digest and the default 'live'
         // driver keeps working.
         $bucket = $this->bucketExpression();
-        $digest = TdigestExtension::isInstalled($this->getConnection())
+        $digest = TdigestExtension::isInstalled()
             ? ",\n                tdigest(duration_ms, 100)                                   AS latency_digest"
             : '';
 
@@ -180,7 +186,7 @@ return new class extends Migration
      */
     private function bucketExpression(): string
     {
-        $connection = DB::connection($this->getConnection());
+        $connection = DB::connection();
         $reported = $connection->scalar("SELECT current_setting('server_version_num')");
 
         // An unreadable version falls back to the epoch-floor expression, which yields the

@@ -6,6 +6,13 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.43.0] - 2026-12-19
+
+### 🐛 Fixed
+
+- **The package's migrations change the schema on the connection Laravel's migrator runs them on, also where `webhooks.database.connection` names a connection with a direct endpoint.** Twelve of them named the webhook connection again for their statements and lookups, which reached the connection itself rather than the direct endpoint the migrator resolves for it. On PostgreSQL behind a pooler, an `ALTER TABLE` then ran as the role the application connects with, and a role that does not own the tables was refused with `must be owner of table`. The migrations now use the default connection, which the migrator sets to the connection it resolved while `up()` or `down()` runs. An application that runs the package's migrations from its own `database/migrations` copies the ones it has not run yet again from `vendor/pushery/webhooks-for-laravel/database/migrations/`, as the installation guide describes.
+- **`webhooks:outbox` sends a retry to the endpoint of a tenant under row level security where `webhooks.platform.tenant_scope` names a scope.** The sweep runs in no tenant's context, so a policy that shows a tenant's endpoint only in that tenant's context made it read the endpoint as deleted and refuse the delivery, and the delivery's row kept the failure of the first attempt. For a delivery whose endpoint the connection as it is does not show, the sweep now looks for the endpoint in the context of each tenant the scope lists, reads it and writes the delivery's row and the endpoint's health in the context of the tenant that shows it, and sends the request outside that context. A delivery whose endpoint only a tenant that cannot be entered could show waits for a later sweep, and the sweep reports a `Pushery\Webhooks\Server\Exceptions\DeliveryContextUnavailable` to the exception handler. It names the endpoint and those tenants, and it is a public class, so a handler can match it by its class. Without a scope nothing changes.
+
 ## [3.42.0] - 2026-12-14
 
 ### ✨ Added
@@ -4001,7 +4008,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.42.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.43.0...HEAD
+[3.43.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.41.0...v3.42.0
 [3.41.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.40.0...v3.41.0
 [3.40.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.39.0...v3.40.0

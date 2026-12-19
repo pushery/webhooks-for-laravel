@@ -20,6 +20,12 @@ use Pushery\Webhooks\Support\WebhookConnection;
  */
 return new class extends Migration
 {
+    /**
+     * The connection the package's tables live on. Laravel's migrator resolves this name, to the
+     * connection's direct endpoint where it has one, and makes the result the default connection
+     * while up() and down() run. So the statements and lookups below use the default connection:
+     * this name alone would reach the connection the application runs on.
+     */
     public function getConnection(): ?string
     {
         return WebhookConnection::name();
@@ -29,16 +35,14 @@ return new class extends Migration
     {
         DatabaseRequirement::ensure($this->getConnection());
 
-        $schema = Schema::connection($this->getConnection());
-
-        if ($schema->hasColumn(TableLookup::qualified('webhook_calls', $this->getConnection()), 'tenant')) {
+        if (Schema::hasColumn(TableLookup::qualified('webhook_calls'), 'tenant')) {
             return;
         }
 
         $previous = $this->boundLocks();
 
         try {
-            $schema->table('webhook_calls', function (Blueprint $table): void {
+            Schema::table('webhook_calls', function (Blueprint $table): void {
                 $table->string('tenant', 191)->nullable()->after('source');
             });
         } finally {
@@ -48,16 +52,14 @@ return new class extends Migration
 
     public function down(): void
     {
-        $schema = Schema::connection($this->getConnection());
-
-        if (! $schema->hasColumn(TableLookup::qualified('webhook_calls', $this->getConnection()), 'tenant')) {
+        if (! Schema::hasColumn(TableLookup::qualified('webhook_calls'), 'tenant')) {
             return;
         }
 
         // up() leaves the column standing where it already existed, so a rollback cannot know it removes only what its
         // own up() added. The tenant is the record of whom a received call was for, so the rollback refuses while any
         // call carries one, and drops the column of a table that holds none.
-        $tenanted = $schema->getConnection()->table('webhook_calls')->whereNotNull('tenant')->count();
+        $tenanted = Schema::getConnection()->table('webhook_calls')->whereNotNull('tenant')->count();
 
         if ($tenanted > 0) {
             throw new RuntimeException(sprintf(
@@ -69,7 +71,7 @@ return new class extends Migration
         $previous = $this->boundLocks();
 
         try {
-            $schema->table('webhook_calls', function (Blueprint $table): void {
+            Schema::table('webhook_calls', function (Blueprint $table): void {
                 $table->dropColumn('tenant');
             });
         } finally {
@@ -89,7 +91,7 @@ return new class extends Migration
      */
     private function boundLocks(): ?int
     {
-        $connection = Schema::connection($this->getConnection())->getConnection();
+        $connection = Schema::getConnection();
 
         if (Dialect::for($this->getConnection()) === Dialect::MySql) {
             $previous = $connection->pretending() ? null : $connection->scalar('select @@session.lock_wait_timeout');
@@ -108,7 +110,7 @@ return new class extends Migration
     private function releaseLocks(?int $previous): void
     {
         if ($previous !== null) {
-            Schema::connection($this->getConnection())->getConnection()->statement('SET SESSION lock_wait_timeout = ?', [$previous]);
+            Schema::getConnection()->statement('SET SESSION lock_wait_timeout = ?', [$previous]);
         }
     }
 };
