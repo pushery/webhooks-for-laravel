@@ -313,6 +313,13 @@ return [
             // about 5,344 bytes in total. PostgreSQL has no such bound.
             'bytes' => 'Together, the selected event types can be at most :max bytes long.',
         ],
+        // The options a host declares on an endpoint under webhooks.platform.endpoint_options. :option is the
+        // label the form shows for the option, :options the names a request gave that no declaration carries.
+        'options' => [
+            'unknown' => 'There is no endpoint option named :options.',
+            'boolean' => ':option can only be on or off.',
+            'ability' => 'You do not have the permission to change :option.',
+        ],
     ],
 
     // Strings a reader never sees but a screen reader always announces. An untranslated

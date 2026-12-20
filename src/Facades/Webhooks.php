@@ -29,10 +29,11 @@ use Pushery\Webhooks\WebhookManager;
  * In a test, `fake()` records every webhook the package would send instead of sending it,
  * and the assertions below read what it recorded.
  *
- * @method static WebhookSubscription subscribe(Model|TenantIdentity|null $owner, string $url, array<array-key, string> $eventTypes, ?string $name = null)
+ * @method static WebhookSubscription subscribe(Model|TenantIdentity|null $owner, string $url, array<array-key, string> $eventTypes, ?string $name = null, array<array-key, mixed> $options = [])
  * @method static void unsubscribe(WebhookSubscription $subscription)
  * @method static WebhookSubscription update(WebhookSubscription $subscription, string $url, array<array-key, string> $eventTypes, ?string $name = null)
  * @method static WebhookSubscription updatePayload(WebhookSubscription $subscription, ?string $payloadVersion, array<string, mixed>|null $transform)
+ * @method static WebhookSubscription updateOptions(WebhookSubscription $subscription, array<array-key, mixed> $options)
  * @method static ForgottenEvents forgetEvents(array<array-key, string> $eventIds)
  * @method static WebhookSubscription enable(WebhookSubscription $subscription)
  * @method static WebhookSubscription disable(WebhookSubscription $subscription)

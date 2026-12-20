@@ -21,8 +21,9 @@
         <x-wirekit::heading :level="2" size="md">{{ __('webhooks::self-service.deliveries.heading') }}</x-wirekit::heading>
 
         <div class="grid w-full gap-[var(--padding-wk-x-md)] sm:flex sm:w-auto sm:flex-wrap sm:items-start">
-            {{-- The two lists pair up on a phone and dissolve into the row from `sm` up. --}}
-            <div class="grid grid-cols-2 items-start gap-[var(--padding-wk-x-md)] sm:contents">
+            {{-- On a phone each list takes a row of its own, as the two dates below do, so a closed list
+                 shows its longest option whole. From `sm` up both dissolve into the row. --}}
+            <div class="grid grid-cols-1 items-start gap-[var(--padding-wk-x-md)] sm:contents">
             @if ($windowChoices !== [])
                 {{-- Both filters are WireKit's own select. On WireKit before 2.37, a select bound
                      with wire:model.live on this page left the endpoint list's delete confirmation

@@ -24,8 +24,10 @@ use InvalidArgumentException;
  *  - light           — always light; no class, no inline script.
  *  - dark            — always dark; the class is rendered server-side.
  *
- * Pinning the mode is also the escape hatch for a host under a strict Content-Security
- * Policy: only 'auto' emits the inline mirroring script.
+ * Under a strict Content-Security-Policy only 'auto' emits an inline script, the constant
+ * {@see self::SCRIPT}, and {@see self::cspHash()} is the source a host adds to `script-src` for
+ * it: a nonce stops matching the document's policy after `wire:navigate` and on a cached page,
+ * and a hash does not. Pinning the mode removes the script.
  */
 final class UiTheme
 {
@@ -34,6 +36,13 @@ final class UiTheme
      * throwing: a mistyped presentation setting must never take a dashboard down.
      */
     public const array MODES = ['auto', 'light', 'dark'];
+
+    /**
+     * The inline script of the 'auto' mode, byte for byte what {@see self::cspHash()} covers. It
+     * puts the `.dark` class on the root element before the first paint and keeps it in step
+     * with the reader's system preference.
+     */
+    public const string SCRIPT = "(function(){var query=window.matchMedia('(prefers-color-scheme: dark)');var apply=function(dark){document.documentElement.classList.toggle('dark',dark);};apply(query.matches);query.addEventListener('change',function(event){apply(event.matches);});})();";
 
     /**
      * A registered per-request CSP-nonce source. Held here rather than in config because a
@@ -77,6 +86,15 @@ final class UiTheme
     public static function mirrorsSystem(): bool
     {
         return self::mode() === 'auto';
+    }
+
+    /**
+     * The CSP source that admits {@see self::SCRIPT}, for a host's `script-src`: `'sha256-…'`,
+     * quotes included.
+     */
+    public static function cspHash(): string
+    {
+        return "'sha256-".base64_encode(hash('sha256', self::SCRIPT, true))."'";
     }
 
     /**

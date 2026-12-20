@@ -16,6 +16,7 @@ use Pushery\Webhooks\Platform\Livewire\Concerns\InteractsWithEndpoints;
 use Pushery\Webhooks\Platform\Support\EventTypeAbilities;
 use Pushery\Webhooks\Platform\Support\SelfServiceEndpoints;
 use Pushery\Webhooks\Platform\Support\SubscriptionScope;
+use Pushery\Webhooks\Support\EndpointOptions;
 use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\Support\WebhookConnection;
 
@@ -48,6 +49,14 @@ final class EndpointForm extends Component
     public bool $isActive = true;
 
     /**
+     * The values of the options the host declares under `webhooks.platform.endpoint_options`, by name. A save sends
+     * only the options the form offers the reader, so a key the browser adds for another name reaches nothing.
+     *
+     * @var array<string, mixed>
+     */
+    public array $options = [];
+
+    /**
      * The fields this form edits, as the endpoint held them when the form was opened.
      *
      * A save compares them with the row it locks, and writes nothing when somebody else changed one
@@ -67,6 +76,7 @@ final class EndpointForm extends Component
     {
         $this->authorize('create', WebhookSubscription::class);
         $this->resetForm();
+        $this->options = $this->offered(EndpointOptions::defaults());
 
         $refusal = $this->registrationRefusal(__('webhooks::self-service.limit_reached'));
 
@@ -99,6 +109,7 @@ final class EndpointForm extends Component
         // exposure as the operator console, and a tenant has even less recourse.
         $this->eventTypes = $subscription->eventTypeNames();
         $this->isActive = $subscription->is_active;
+        $this->options = $this->offered($subscription->optionValues());
         $this->opened = $this->editedFields($subscription);
         $this->open = true;
     }
@@ -133,6 +144,7 @@ final class EndpointForm extends Component
                 $this->name,
                 $this->isActive,
                 Auth::user(),
+                $this->offered($this->options),
             );
 
             $this->finish(__('webhooks::self-service.toast.endpoint_registered'));
@@ -166,7 +178,7 @@ final class EndpointForm extends Component
                 return false;
             }
 
-            $endpoints->change($subscription, $this->url, $this->eventTypes, $this->name, $this->isActive, Auth::user());
+            $endpoints->change($subscription, $this->url, $this->eventTypes, $this->name, $this->isActive, Auth::user(), $this->offered($this->options));
 
             return true;
         });
@@ -186,7 +198,7 @@ final class EndpointForm extends Component
 
     private function resetForm(): void
     {
-        $this->reset(['endpointId', 'name', 'url', 'eventTypes', 'isActive', 'opened']);
+        $this->reset(['endpointId', 'name', 'url', 'eventTypes', 'isActive', 'options', 'opened']);
         $this->resetValidation();
     }
 
@@ -221,18 +233,27 @@ final class EndpointForm extends Component
 
     /**
      * The fields this form edits, as the given row holds them, keyed by the name the conflict
-     * message gives each one.
+     * message gives each one. An option counts among them where the form offers it to the reader,
+     * under `option:<name>`.
      *
      * @return array<string, mixed>
      */
     private function editedFields(WebhookSubscription $subscription): array
     {
-        return [
+        $fields = [
             'name' => $subscription->name,
             'url' => $subscription->url,
             'event_types' => $subscription->eventTypeNames(),
             'active' => $subscription->is_active,
         ];
+
+        $values = $subscription->optionValues();
+
+        foreach ($this->offeredOptions() as $option) {
+            $fields['option:'.$option['name']] = $values[$option['name']];
+        }
+
+        return $fields;
     }
 
     /**
@@ -258,8 +279,12 @@ final class EndpointForm extends Component
      */
     private function fieldNames(array $fields): string
     {
+        $labels = array_column($this->offeredOptions(), 'label', 'name');
+
         return implode(', ', array_map(
-            static fn (string $field): string => (string) __('webhooks::self-service.conflict.fields.'.$field),
+            static fn (string $field): string => str_starts_with($field, 'option:')
+                ? $labels[substr($field, 7)] ?? substr($field, 7)
+                : (string) __('webhooks::self-service.conflict.fields.'.$field),
             $fields,
         ));
     }
@@ -282,7 +307,47 @@ final class EndpointForm extends Component
                 ...$this->offeredEventTypes(),
                 ...$this->storedEventTypes(),
             ])),
+            'endpointOptions' => $this->offeredOptions(),
         ]);
+    }
+
+    /**
+     * The options the host declares that the acting reader may change, with the label and hint the form shows, in the
+     * reader's language. An option whose declaration names an ability the reader lacks is not offered, and a save keeps
+     * the value the endpoint reads for it.
+     *
+     * @return list<array{name: string, label: string, hint: string|null}>
+     */
+    private function offeredOptions(): array
+    {
+        $offered = [];
+
+        foreach (EndpointOptions::declared() as $name => $option) {
+            if (! EndpointOptions::mayChange($option['ability'], Auth::user())) {
+                continue;
+            }
+
+            $offered[] = [
+                'name' => $name,
+                'label' => (string) __($option['label']),
+                'hint' => $option['hint'] === null ? null : (string) __($option['hint']),
+            ];
+        }
+
+        return $offered;
+    }
+
+    /**
+     * Of these option values, the ones of the options the form offers the reader. The form neither shows nor sends the
+     * value of an option it does not offer, so a save keeps the value the endpoint reads, and a key the browser added
+     * for another name is left out.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function offered(array $values): array
+    {
+        return array_intersect_key($values, array_flip(array_column($this->offeredOptions(), 'name')));
     }
 
     /**

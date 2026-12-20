@@ -307,6 +307,13 @@ return [
             'length' => 'Un type d\'événement peut compter :max caractères au maximum.',
             'bytes' => 'Ensemble, les types d\'événement sélectionnés peuvent compter :max octets au maximum.',
         ],
+        // The options a host declares on an endpoint under webhooks.platform.endpoint_options. :option is the
+        // label the form shows for the option, :options the names a request gave that no declaration carries.
+        'options' => [
+            'unknown' => 'Il n\'existe aucune option d\'endpoint nommée :options.',
+            'boolean' => ':option ne peut être qu\'activée ou désactivée.',
+            'ability' => 'Tu n\'as pas l\'autorisation de modifier :option.',
+        ],
     ],
 
     // Strings a reader never sees but a screen reader always announces. An untranslated

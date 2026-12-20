@@ -307,6 +307,13 @@ return [
             'length' => 'Een event-type mag hoogstens :max tekens lang zijn.',
             'bytes' => 'Samen mogen de gekozen event-types hoogstens :max bytes lang zijn.',
         ],
+        // The options a host declares on an endpoint under webhooks.platform.endpoint_options. :option is the
+        // label the form shows for the option, :options the names a request gave that no declaration carries.
+        'options' => [
+            'unknown' => 'Er bestaat geen endpoint-optie met de naam :options.',
+            'boolean' => ':option kan alleen aan of uit staan.',
+            'ability' => 'Je hebt geen toestemming om :option te wijzigen.',
+        ],
     ],
 
     // Strings a reader never sees but a screen reader always announces. An untranslated

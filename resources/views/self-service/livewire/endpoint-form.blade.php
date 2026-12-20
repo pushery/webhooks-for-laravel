@@ -98,6 +98,18 @@
                             :hint="__('webhooks::self-service.form.active_hint')"
                         />
 
+                        {{-- The options the host declares under webhooks.platform.endpoint_options that this reader
+                             may change. One whose ability the reader lacks is not shown, and a save keeps its value. --}}
+                        @foreach ($endpointOptions as $option)
+                            <x-wirekit::toggle
+                                wire:key="endpoint-option-{{ $option['name'] }}"
+                                wire:model="options.{{ $option['name'] }}"
+                                :label="$option['label']"
+                                :hint="$option['hint']"
+                                :error="$errors->first('options.'.$option['name']) ?: null"
+                            />
+                        @endforeach
+
                         <div class="flex items-center gap-[var(--gap-wk-sm)]">
                             <x-wirekit::button type="submit">
                                 {{ $endpointId === null ? __('webhooks::self-service.form.register') : __('webhooks::self-service.form.save') }}
