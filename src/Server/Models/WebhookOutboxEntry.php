@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
 use Override;
 use Pushery\Webhooks\Database\Concerns\HasZonedTimestamps;
@@ -20,6 +19,7 @@ use Pushery\Webhooks\Database\Concerns\ScopesByTimestamp;
 use Pushery\Webhooks\Database\Concerns\UsesWebhookConnection;
 use Pushery\Webhooks\Database\Factories\WebhookOutboxEntryFactory;
 use Pushery\Webhooks\Enums\OutboxEntryState;
+use Pushery\Webhooks\Server\Data\SealedValue;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
 use Pushery\Webhooks\Server\Outbox;
 
@@ -93,21 +93,16 @@ class WebhookOutboxEntry extends Model
 
     /**
      * The delivery this entry sends, unsealed. Null when it can no longer be read: the
-     * application key it was sealed with is gone, or the row was written by hand.
+     * application key it was sealed with is gone, or the row was written by hand. That includes a
+     * row that holds an object of a class no delivery is made of, which never comes to life.
      */
     public function deliveryData(): ?WebhookDeliveryData
     {
         try {
-            $data = Crypt::decrypt($this->delivery);
+            return SealedValue::delivery($this->delivery);
         } catch (DecryptException) {
             return null;
         }
-
-        if (! $data instanceof WebhookDeliveryData) {
-            return null;
-        }
-
-        return $data;
     }
 
     /**

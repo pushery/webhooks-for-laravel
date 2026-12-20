@@ -73,13 +73,15 @@ Everything ships under the `Pushery\Webhooks\` namespace.
   to every matching subscription, with an optional event catalog, JSON Schema payload
   validation and prefix wildcards.
 - **A self-service portal** — real, full-page screens where a customer manages its own
-  endpoints, rotates its signing secret and inspects endpoint health.
+  endpoints, rotates its signing secret and inspects endpoint health. Options you declare on
+  an endpoint, such as whether it receives imported events, appear in its form as toggles.
 - **Events for an audit log** — registering, changing, disabling, enabling and deleting an
-  endpoint, changing the payload version or transform its deliveries are shaped by, and
-  rotating or revealing its signing secret, each fire an event that names the actor:
-  `WebhookEndpointRegistered`, `WebhookEndpointUpdated`, `WebhookEndpointPayloadUpdated`,
-  `WebhookEndpointDisabled`, `WebhookEndpointEnabled`, `WebhookEndpointDeleted`,
-  `WebhookSecretRotated` and `WebhookSecretRevealed`.
+  endpoint, changing the payload version or transform its deliveries are shaped by, changing
+  an option you declare on it, and rotating or revealing its signing secret, each fire an event
+  that names the actor: `WebhookEndpointRegistered`, `WebhookEndpointUpdated`,
+  `WebhookEndpointPayloadUpdated`, `WebhookEndpointOptionsUpdated`, `WebhookEndpointDisabled`,
+  `WebhookEndpointEnabled`, `WebhookEndpointDeleted`, `WebhookSecretRotated` and
+  `WebhookSecretRevealed`.
 - **An observability dashboard** — KPI cards, latency percentiles, a server-rendered
   activity chart, a filterable delivery table with one-click redelivery, and an
   optional JSON metrics endpoint.

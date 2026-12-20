@@ -428,6 +428,25 @@ return [
             // ],
         ],
 
+        // Settings of your own on an endpoint, each a switch its owner turns on or off: whether
+        // it receives imported events, for instance. The self-service form shows a toggle for each
+        // one, SelfServiceEndpoints and Webhooks::subscribe() and updateOptions() take them by
+        // name, and $endpoint->option('name') reads one, with its default where the endpoint holds
+        // no value. What an option does is up to the application: the package stores it and does
+        // not read it when it delivers.
+        'endpoint_options' => [
+            // 'imported_events' => [
+            //     'type' => 'boolean',
+            //     'default' => false,
+            //     // A translation key or the text itself, as the form shows it.
+            //     'label' => 'endpoints.options.imported_events',
+            //     'hint' => 'endpoints.options.imported_events_hint',
+            //     // Optional: the ability changing it takes. A reader without it does not see the
+            //     // toggle, and a save that changes the option is refused.
+            //     'ability' => 'receive-imported-events',
+            // ],
+        ],
+
         'validate_payloads' => false,
 
         'circuit_breaker' => [
@@ -1280,8 +1299,10 @@ return [
     |   'dark'            — always dark. The class is rendered server-side.
     |
     | Pinning the theme is also the escape hatch under a strict Content-Security-Policy:
-    | only 'auto' emits an inline script at all. If you keep 'auto' under a strict CSP, give
-    | that script a nonce your policy allows — a static string in 'csp_nonce' below, or, for a
+    | only 'auto' emits an inline script at all. If you keep 'auto' under a strict CSP, add
+    | UiTheme::cspHash() to your policy's script-src: the script is a constant, so its hash
+    | still matches after wire:navigate and on a cached page, where a nonce does not. A nonce
+    | works on a page loaded in full: a static string in 'csp_nonce' below, or, for a
     | per-request nonce, register one from a service provider with
     | UiTheme::resolveNonceUsing(fn () => Vite::cspNonce()). Do not put a closure in 'csp_nonce':
     | a closure in config makes `php artisan config:cache` throw.

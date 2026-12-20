@@ -6,6 +6,7 @@ namespace Pushery\Webhooks\Server\Signing;
 
 use Illuminate\Support\Facades\Crypt;
 use Pushery\Webhooks\Core\Signing\SecretSet;
+use Pushery\Webhooks\Server\Data\SealedValue;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
 use RuntimeException;
 
@@ -24,7 +25,7 @@ final class EncryptedSecretResolver implements SecretResolver
             return null;
         }
 
-        $tokens = Crypt::decrypt($data->encryptedSecret);
+        $tokens = SealedValue::withoutObjects($data->encryptedSecret);
 
         if (! is_array($tokens) || ! isset($tokens['current']) || ! is_string($tokens['current'])) {
             throw new RuntimeException('The sealed webhook signing secret is malformed.');

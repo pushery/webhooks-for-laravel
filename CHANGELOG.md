@@ -6,6 +6,21 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.44.0] - 2026-12-20
+
+### ✨ Added
+
+- **Options a host declares on an endpoint.** Switches such as "receives imported events" are declared under `webhooks.platform.endpoint_options`, each with a default, a label, an optional hint and an optional ability. The self-service form shows a toggle for each option the reader may change. `SelfServiceEndpoints::register()` and `change()` take the values as `options:` and refuse a name nobody declared, a value that is not a boolean and a change the acting user lacks the ability for, each with a message on its field. `Webhooks::subscribe()` takes them as its fifth argument, `Webhooks::updateOptions()` sets them on an endpoint that exists and fires the new `WebhookEndpointOptionsUpdated` with the options whose value changed, and `$endpoint->option('name')` reads one, with its default where the endpoint holds no value. The package stores the options and does not act on them. **Upgrade:** the new `options` column of `webhook_subscriptions` arrives with `php artisan migrate`, which runs the migration `2026_12_19_000001_add_options_to_webhook_subscriptions.php`. An application that manages the package's migrations itself copies that file from `vendor/pushery/webhooks-for-laravel/database/migrations/` into its own under a current timestamp, as the installation guide describes. A published form view shows no toggles and keeps the values an endpoint holds until it is published again.
+- **A hash for the theme script of the package's layouts.** Under the `auto` theme both layouts write an inline script that follows the reader's color scheme, and a host under a strict Content-Security-Policy could admit it only by a nonce, which stops matching the document's policy after `wire:navigate` and on a cached page. `UiTheme::cspHash()` returns the source for `script-src`, and `UiTheme::SCRIPT` holds the bytes it covers. A published layout keeps the script it carries, which the hash may not cover: its nonce still admits it, and the layout published again carries the script the hash covers.
+
+### 🐛 Fixed
+
+- **The outcome list above the portal's deliveries shows each outcome whole on a phone.** On a phone the time window and the outcome list stood side by side, and each closed list had half of the row: in German the outcome list cut "In der Warteschlange" and "Fehlgeschlagen, wird wiederholt" off. Each list now takes a row of its own there, as the two dates do. A published deliveries view keeps the layout it carries until it is published again.
+
+### 🔒 Security
+
+- **What the package sealed comes back only as the classes it is made of.** An outbox entry's delivery is read back as the delivery, its options and its backoff strategy, and a sealed signing secret as strings. Under an empty or leaked application key, an entry someone wrote with an object of another class is given up unsent, and the object never comes to life. A host's own backoff strategy still comes back from the outbox, as long as the only objects it holds are backoff strategies as well.
+
 ## [3.43.0] - 2026-12-19
 
 ### 🐛 Fixed
@@ -4008,7 +4023,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.43.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.44.0...HEAD
+[3.44.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.43.0...v3.44.0
 [3.43.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.41.0...v3.42.0
 [3.41.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.40.0...v3.41.0

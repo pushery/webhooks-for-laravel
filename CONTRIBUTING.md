@@ -11,7 +11,7 @@ upstream repository, and every release replaces this tree wholesale with the
 sanitized public build (source, config, migrations, routes, views, translations and
 these documents — the development harness stays upstream).
 
-Two consequences worth knowing before you start:
+Two consequences follow for a contributor:
 
 - **Pull requests cannot be merged here.** The next release would overwrite them.
   That is a property of the mirror, not a judgment on the change.
@@ -69,7 +69,7 @@ does not ship either — so a patch that adds one should wire it and prove it.
 ### What those gates run against
 
 The harness itself stays upstream (this tree carries the package, not the test suite),
-but the environment it needs is worth knowing before you write a patch — it is what your
+but the environment it needs is listed here, because it is what your
 change will be measured in, and it is what a fork has to stand up:
 
 - **PHP 8.4+** with `ext-curl`, `ext-json` and `ext-sodium`.

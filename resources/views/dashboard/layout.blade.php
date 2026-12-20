@@ -22,17 +22,10 @@
     <title>{{ $title ?? __('webhooks::dashboard.title') }}</title>
     @if ($theme::mirrorsSystem())
         {{-- Applied before the first paint, so a dark-mode reader never sees a white
-             flash. Absent from the document when the theme is pinned, so a host under a
-             strict CSP switches the inline script off by choosing light or dark — or keeps
-             'auto' and sets webhooks.ui.csp_nonce so the script carries an allowed nonce. --}}
-        <script{!! $theme::nonceAttribute() !!}>
-            (function () {
-                var query = window.matchMedia('(prefers-color-scheme: dark)');
-                var apply = function (dark) { document.documentElement.classList.toggle('dark', dark); };
-                apply(query.matches);
-                query.addEventListener('change', function (event) { apply(event.matches); });
-            })();
-        </script>
+             flash. Absent from the document when the theme is pinned. A constant, so a strict
+             CSP admits it by its hash, UiTheme::cspHash(), which holds after wire:navigate and
+             on a cached page; the nonce of webhooks.ui.csp_nonce goes on it as well. --}}
+        <script{!! $theme::nonceAttribute() !!}>{!! $theme::SCRIPT !!}</script>
     @endif
     {{-- Holds a wire:submit form still until Livewire has bound it. Without it, Enter pressed before the
          scripts at the end of the body arrive sends the page to its own address as a GET, with every

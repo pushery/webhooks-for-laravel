@@ -32,6 +32,7 @@ use Pushery\Webhooks\Events\WebhookDeliveryRateLimited;
 use Pushery\Webhooks\Events\WebhookEndpointDeleted;
 use Pushery\Webhooks\Events\WebhookEndpointDisabled;
 use Pushery\Webhooks\Events\WebhookEndpointEnabled;
+use Pushery\Webhooks\Events\WebhookEndpointOptionsUpdated;
 use Pushery\Webhooks\Events\WebhookEndpointPayloadUpdated;
 use Pushery\Webhooks\Events\WebhookEndpointRegistered;
 use Pushery\Webhooks\Events\WebhookEndpointUpdated;
@@ -55,6 +56,7 @@ use Pushery\Webhooks\Search\SearchIndexer;
 use Pushery\Webhooks\Server\Exceptions\DeliveryRefused;
 use Pushery\Webhooks\Server\Outbox;
 use Pushery\Webhooks\Server\PendingWebhook;
+use Pushery\Webhooks\Support\EndpointOptions;
 use Pushery\Webhooks\Support\PayloadValidator;
 use Pushery\Webhooks\Support\PerMinuteBrake;
 use Pushery\Webhooks\Support\Settings;
@@ -95,14 +97,22 @@ final readonly class WebhookManager
      * ability, exactly as in the portal and the operator console. Without one, a console
      * command, a seeder or a queued job, nobody is acting and nothing is asked.
      *
-     * @param  array<array-key, string>  $eventTypes
+     * The options are values for the options the host declares under
+     * `webhooks.platform.endpoint_options`, by name. An option left out reads its declared
+     * default. Setting an option to another value than its default takes the ability its
+     * declaration names, asked the same way as for a type.
      *
-     * @throws AuthorizationException when the acting user lacks the ability a type takes
+     * @param  array<array-key, string>  $eventTypes
+     * @param  array<array-key, mixed>  $options
+     *
+     * @throws AuthorizationException when the acting user lacks the ability a type or an option takes
      * @throws BlockedDestination when the URL is malformed, uses a disallowed scheme, names a blocked host or resolves to a private or reserved address
      * @throws HostUnresolvable when the host of the URL resolves to no address
+     * @throws InvalidArgumentException when an option is not declared, or its value is not a boolean
      */
-    public function subscribe(Model|TenantIdentity|null $owner, string $url, array $eventTypes, ?string $name = null): WebhookSubscription
+    public function subscribe(Model|TenantIdentity|null $owner, string $url, array $eventTypes, ?string $name = null, array $options = []): WebhookSubscription
     {
+        $options = EndpointOptions::checked($options);
         $actor = $this->actor();
 
         if ($actor instanceof Authenticatable) {
@@ -114,6 +124,8 @@ final readonly class WebhookManager
                     implode(', ', $refused),
                 ));
             }
+
+            $this->refuseOptionsTheActorLacks($options, EndpointOptions::defaults(), $actor);
         }
 
         // Vet the URL against the shared SSRF policy; the pinned endpoint it returns
@@ -126,6 +138,7 @@ final readonly class WebhookManager
         $subscription->event_types = array_values($eventTypes);
         $subscription->is_active = true;
         $subscription->secret = $this->generateSecret();
+        $subscription->options = $options === [] ? null : $options;
 
         $this->assignOwner($subscription, $owner);
 
@@ -242,6 +255,57 @@ final readonly class WebhookManager
 
         if ($changed !== []) {
             Event::dispatch(new WebhookEndpointPayloadUpdated($subscription, $changed, $this->actor()));
+        }
+
+        return $subscription;
+    }
+
+    /**
+     * Set the options the host declares under `webhooks.platform.endpoint_options` on an endpoint.
+     *
+     * An option left out keeps the value the endpoint reads, so a caller passes only the options it sets. A value
+     * passed is stored even where it equals the default, so the endpoint keeps it when the declared default changes
+     * later.
+     *
+     * When a person is signed in, giving an option another value than the endpoint reads takes the ability its
+     * declaration names, as {@see self::subscribe()} asks for it.
+     *
+     * Fires {@see WebhookEndpointOptionsUpdated} with the options whose value changed, when any did.
+     *
+     * @param  array<array-key, mixed>  $options
+     *
+     * @throws AuthorizationException when the acting user lacks the ability an option takes
+     * @throws InvalidArgumentException when an option is not declared, or its value is not a boolean
+     */
+    public function updateOptions(WebhookSubscription $subscription, array $options): WebhookSubscription
+    {
+        $options = EndpointOptions::checked($options);
+
+        if ($options === []) {
+            return $subscription;
+        }
+
+        $before = $subscription->optionValues();
+        $actor = $this->actor();
+
+        if ($actor instanceof Authenticatable) {
+            $this->refuseOptionsTheActorLacks($options, $before, $actor);
+        }
+
+        $stored = is_array($subscription->options) ? $subscription->options : [];
+        $subscription->options = array_replace($stored, $options);
+        $subscription->save();
+
+        $changed = [];
+
+        foreach ($subscription->optionValues() as $name => $value) {
+            if ($value !== ($before[$name] ?? null)) {
+                $changed[] = $name;
+            }
+        }
+
+        if ($changed !== []) {
+            Event::dispatch(new WebhookEndpointOptionsUpdated($subscription, $changed, $actor));
         }
 
         return $subscription;
@@ -796,6 +860,26 @@ final readonly class WebhookManager
     private function actor(): ?Authenticatable
     {
         return Auth::user();
+    }
+
+    /**
+     * Refuse options whose value differs from the baseline and whose declaration names an ability the actor lacks.
+     *
+     * @param  array<string, bool>  $options
+     * @param  array<string, bool>  $baseline
+     *
+     * @throws AuthorizationException naming each such option
+     */
+    private function refuseOptionsTheActorLacks(array $options, array $baseline, Authenticatable $actor): void
+    {
+        $refused = EndpointOptions::refused($options, $baseline, $actor);
+
+        if ($refused !== []) {
+            throw new AuthorizationException(sprintf(
+                'Setting %s on an endpoint takes an ability the acting user does not have.',
+                implode(', ', $refused),
+            ));
+        }
     }
 
     /**

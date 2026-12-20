@@ -227,7 +227,7 @@ final readonly class OutboxRelay
         $data = $entry->deliveryData();
 
         if (! $data instanceof WebhookDeliveryData) {
-            $exception = new UnexpectedValueException('The entry can no longer be unsealed: the application key it was sealed with is gone.');
+            $exception = new UnexpectedValueException('The entry can no longer be unsealed: the application key it was sealed with is gone, or it holds an object no delivery is made of.');
 
             if ($this->end($entry, $token, OutboxEntryState::GivenUp, $entry->attempts, null, $exception)) {
                 event(new WebhookOutboxEntryGivenUp($entry, null, $exception));

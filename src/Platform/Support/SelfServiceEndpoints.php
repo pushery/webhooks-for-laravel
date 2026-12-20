@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pushery\Webhooks\Platform\Support;
 
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -24,6 +25,7 @@ use Pushery\Webhooks\Facades\Webhooks;
 use Pushery\Webhooks\Models\WebhookDelivery;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Server\Exceptions\DeliveryRefused;
+use Pushery\Webhooks\Support\EndpointOptions;
 use Pushery\Webhooks\Support\EventTypeList;
 use Pushery\Webhooks\Support\ReplayAllowance;
 use Pushery\Webhooks\Support\Settings;
@@ -36,12 +38,13 @@ use Pushery\Webhooks\Support\TenantIdentity;
  * registration brake, the same cap under the tenant's registration lock, and the same check of the URL against
  * internal addresses. The log and the replay keep the rules of the portal's delivery panel.
  *
- * Every refusal is a ValidationException on the field it concerns, `name`, `url`, `eventTypes` or `delivery`, with the
- * portal's translated message, so a JSON request is answered 422 with the message on its field.
+ * Every refusal is a ValidationException on the field it concerns, `name`, `url`, `eventTypes`, `options`,
+ * `options.<name>` or `delivery`, with the portal's translated message, so a JSON request is answered 422 with the
+ * message on its field.
  *
  * Who may register an endpoint for a tenant, change an endpoint, read a log or replay a delivery is the caller's
  * decision, taken before the call: the actor passed in is asked only for the abilities an event type's catalog entry
- * names.
+ * names, and those an option's declaration under `webhooks.platform.endpoint_options` names.
  */
 final class SelfServiceEndpoints
 {
@@ -54,7 +57,12 @@ final class SelfServiceEndpoints
      * Register an endpoint for the tenant, active unless `$active` says otherwise, and return it. Its signing secret is
      * generated and stored encrypted, as for every endpoint the manager registers.
      *
+     * `$options` sets options the host declares under `webhooks.platform.endpoint_options`, by name, and an option left
+     * out reads its declared default. Setting one to another value than its default takes the ability its declaration
+     * names.
+     *
      * @param  array<array-key, string>  $eventTypes
+     * @param  array<array-key, mixed>  $options
      *
      * @throws ValidationException when the registration is refused, on the field the refusal concerns
      */
@@ -65,13 +73,18 @@ final class SelfServiceEndpoints
         ?string $name = null,
         bool $active = true,
         ?Authenticatable $actor = null,
+        array $options = [],
     ): WebhookSubscription {
         // The list carries nothing in its keys. Numbered anew, every element meets the rules on `eventTypes.*`, which
         // Laravel below 13.43.0 passes over for an element whose key is empty (GHSA-cq3g-fj94-c8p3).
         $eventTypes = array_values($eventTypes);
 
-        $this->validate($url, $eventTypes, $name, []);
+        $this->validate($url, $eventTypes, $name, [], $options);
         $this->refuseTypesTheActorLacks($eventTypes, [], $actor);
+
+        // Past the validation every name is declared and every value a boolean, so the cast cannot refuse.
+        $options = EndpointOptions::checked($options);
+        $this->refuseOptionsTheActorLacks($options, EndpointOptions::defaults(), $actor);
 
         // Before the lock, not inside it: a tenant that is already over its allowance has no business making everyone
         // behind it wait for a lock it will be refused under.
@@ -82,7 +95,7 @@ final class SelfServiceEndpoints
         try {
             // The cap is read inside the lock, and that is the whole point: read outside it, the count is a fact about a
             // moment that has already passed by the time the insert runs, and two concurrent registrations both pass it.
-            $endpoint = EndpointRegistration::underLock($owner, function () use ($owner, $url, $eventTypes, $name): WebhookSubscription {
+            $endpoint = EndpointRegistration::underLock($owner, function () use ($owner, $url, $eventTypes, $name, $options): WebhookSubscription {
                 $refusal = EndpointRegistration::refusal($owner, __('webhooks::self-service.limit_reached'));
 
                 if ($refusal !== null) {
@@ -93,7 +106,7 @@ final class SelfServiceEndpoints
                     // Through the manager, so the URL is checked against internal addresses and the signing secret is
                     // generated and encrypted by the existing scheme. The owner is stored as the tenant identity the
                     // portal's scope filters by, so create and read can never diverge onto different owner columns.
-                    return Webhooks::subscribe($owner, $url, $eventTypes, $this->nameOrNull($name));
+                    return Webhooks::subscribe($owner, $url, $eventTypes, $this->nameOrNull($name), $options);
                 } catch (BlockedDestination|HostUnresolvable) {
                     throw $this->refusal('url', $this->blockedUrlMessage());
                 }
@@ -116,7 +129,12 @@ final class SelfServiceEndpoints
      * stays allowed through the change, even where the catalog no longer declares it or the actor lacks its ability,
      * and removing one asks nothing.
      *
+     * `$options` sets options the host declares under `webhooks.platform.endpoint_options`, by name. An option left out
+     * keeps the value the endpoint reads, and null leaves every option as it is. Giving one another value than the
+     * endpoint reads takes the ability its declaration names.
+     *
      * @param  array<array-key, string>  $eventTypes
+     * @param  array<array-key, mixed>|null  $options
      *
      * @throws ValidationException when the change is refused, on the field the refusal concerns
      */
@@ -127,6 +145,7 @@ final class SelfServiceEndpoints
         ?string $name = null,
         bool $active = true,
         ?Authenticatable $actor = null,
+        ?array $options = null,
     ): WebhookSubscription {
         // Numbered anew for the reason register() gives.
         $eventTypes = array_values($eventTypes);
@@ -135,8 +154,14 @@ final class SelfServiceEndpoints
         // ability is asked for.
         $stored = $endpoint->eventTypeNames();
 
-        $this->validate($url, $eventTypes, $name, $stored);
+        $this->validate($url, $eventTypes, $name, $stored, $options ?? []);
         $this->refuseTypesTheActorLacks($eventTypes, $stored, $actor);
+
+        if ($options !== null) {
+            // Past the validation every name is declared and every value a boolean, so the cast cannot refuse.
+            $options = EndpointOptions::checked($options);
+            $this->refuseOptionsTheActorLacks($options, $endpoint->optionValues(), $actor);
+        }
 
         try {
             // Checked again before the endpoint is repointed, whether the URL changed or not.
@@ -147,6 +172,10 @@ final class SelfServiceEndpoints
 
         // Through the manager, so the edit is recorded with its actor exactly like one a host makes on its own screen.
         Webhooks::update($endpoint, $url, $eventTypes, $this->nameOrNull($name));
+
+        if ($options !== null) {
+            Webhooks::updateOptions($endpoint, $options);
+        }
 
         // The activation flag goes through the manager, never through an assignment: switching an endpoint back on has to
         // clear the circuit-breaker streak too, or the next final failure disables it again immediately. An unchanged
@@ -264,11 +293,23 @@ final class SelfServiceEndpoints
      *
      * @param  array<array-key, string>  $eventTypes
      * @param  list<string>  $stored  the types the endpoint already carries, none for a registration
+     * @param  array<array-key, mixed>  $options
      *
      * @throws ValidationException
      */
-    private function validate(string $url, array $eventTypes, ?string $name, array $stored): void
+    private function validate(string $url, array $eventTypes, ?string $name, array $stored, array $options): void
     {
+        $declared = EndpointOptions::declared();
+        $optionRules = [];
+        $optionMessages = [];
+
+        foreach ($declared as $option => $declaration) {
+            $optionRules['options.'.$option] = ['boolean'];
+            $optionMessages['options.'.$option.'.boolean'] = __('webhooks::self-service.validation.options.boolean', [
+                'option' => __($declaration['label']),
+            ]);
+        }
+
         $accepted = new Settings()->acceptedEventTypes();
 
         if ($accepted !== null && $stored !== []) {
@@ -282,7 +323,7 @@ final class SelfServiceEndpoints
         $maxBytes = EventTypeList::maxBytes($stored);
 
         Validator::make(
-            ['name' => $name, 'url' => $url, 'eventTypes' => $eventTypes],
+            ['name' => $name, 'url' => $url, 'eventTypes' => $eventTypes, 'options' => $options],
             // Some of these restate what the parameter types already enforce. They stay: this list is the written
             // contract of a save, and what reaches it from a browser or a request body is not always what its type
             // declares. 'required', 'url', 'max:2048' and 'max:255' are reachable, each by an input of its own.
@@ -325,6 +366,16 @@ final class SelfServiceEndpoints
                 'eventTypes.*' => $accepted === null
                     ? ['string', 'max:'.EventTypeList::MAX_LENGTH]
                     : ['string', Rule::in($accepted)],
+                // An option the host does not declare has no column of its own to be refused by: it would be stored
+                // in the JSON beside the declared ones and read by nothing.
+                'options' => [static function (string $attribute, array $value, Closure $fail) use ($declared): void {
+                    $unknown = array_diff(array_map(strval(...), array_keys($value)), array_map(strval(...), array_keys($declared)));
+
+                    if ($unknown !== []) {
+                        $fail((string) __('webhooks::self-service.validation.options.unknown', ['options' => implode(', ', $unknown)]));
+                    }
+                }],
+                ...$optionRules,
             ],
             // Every rule above names its message, so a refusal never falls back to the framework's untranslated
             // ":attribute is invalid". A non-string element in particular would otherwise render "The eventTypes.0
@@ -340,6 +391,7 @@ final class SelfServiceEndpoints
                 'eventTypes.*.string' => __('webhooks::self-service.validation.event_types.string'),
                 'eventTypes.*.in' => __('webhooks::self-service.validation.event_types.in'),
                 'eventTypes.*.max' => __('webhooks::self-service.validation.event_types.length'),
+                ...$optionMessages,
             ],
             // Inert while every message above is written without `:attribute`, and kept for the moment a rule loses its
             // own message: the framework's default then asks for exactly these. They cannot rescue an indexed key —
@@ -369,6 +421,35 @@ final class SelfServiceEndpoints
         if ($refused !== []) {
             throw $this->refusal('eventTypes', __('webhooks::self-service.validation.event_types.ability', ['types' => implode(', ', $refused)]));
         }
+    }
+
+    /**
+     * Refuse the options a save gives another value than the baseline whose declaration names an ability the actor
+     * lacks, one message on each such option's field. Asked before the registration brake and the lock, like the types.
+     *
+     * @param  array<string, bool>  $options
+     * @param  array<string, bool>  $baseline  what the endpoint reads, or the defaults for a registration
+     *
+     * @throws ValidationException
+     */
+    private function refuseOptionsTheActorLacks(array $options, array $baseline, ?Authenticatable $actor): void
+    {
+        $refused = EndpointOptions::refused($options, $baseline, $actor);
+
+        if ($refused === []) {
+            return;
+        }
+
+        $declared = EndpointOptions::declared();
+        $messages = [];
+
+        foreach ($refused as $option) {
+            $messages['options.'.$option] = (string) __('webhooks::self-service.validation.options.ability', [
+                'option' => __($declared[$option]['label']),
+            ]);
+        }
+
+        throw ValidationException::withMessages($messages);
     }
 
     /**

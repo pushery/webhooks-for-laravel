@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
+use InvalidArgumentException;
 use Override;
 use Pushery\Webhooks\Database\Concerns\HasZonedTimestamps;
 use Pushery\Webhooks\Database\Concerns\Replaceable;
@@ -21,6 +22,7 @@ use Pushery\Webhooks\Database\Factories\WebhookSubscriptionFactory;
 use Pushery\Webhooks\Database\OwnerKeyType;
 use Pushery\Webhooks\Livewire\SubscriptionManager;
 use Pushery\Webhooks\Platform\Livewire\EndpointForm;
+use Pushery\Webhooks\Support\EndpointOptions;
 use Pushery\Webhooks\Support\EventTypeList;
 use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\WebhookManager;
@@ -42,6 +44,7 @@ use Pushery\Webhooks\WebhookManager;
  * @property int $consecutive_failures
  * @property string|null $payload_version
  * @property array<string, mixed>|null $transform
+ * @property array<string, mixed>|null $options
  * @property int|null $health_score
  * @property string|null $health_status
  * @property Carbon|null $health_calculated_at
@@ -125,6 +128,7 @@ class WebhookSubscription extends Model
             'disabled_at' => 'datetime',
             'consecutive_failures' => 'integer',
             'transform' => 'array',
+            'options' => 'array',
             'health_score' => 'integer',
             'health_calculated_at' => 'datetime',
         ];
@@ -148,6 +152,37 @@ class WebhookSubscription extends Model
     public function eventTypeNames(): array
     {
         return EventTypeList::fromStorage($this->event_types);
+    }
+
+    /**
+     * The value of an option the host declares under `webhooks.platform.endpoint_options`: the value this endpoint
+     * holds, or the declared default where it holds none.
+     *
+     * A host reads it where it decides what an endpoint receives, for instance before it hands an event to
+     * {@see WebhookManager::dispatchTo()}.
+     *
+     * @throws InvalidArgumentException when no option of this name is declared
+     */
+    public function option(string $name): bool
+    {
+        $values = $this->optionValues();
+
+        if (! array_key_exists($name, $values)) {
+            throw new InvalidArgumentException(sprintf('No endpoint option named [%s] is declared under webhooks.platform.endpoint_options.', $name));
+        }
+
+        return $values[$name];
+    }
+
+    /**
+     * The value of every declared option for this endpoint, by name, with the default of each option it holds no
+     * value for.
+     *
+     * @return array<string, bool>
+     */
+    public function optionValues(): array
+    {
+        return EndpointOptions::resolve($this->options);
     }
 
     /**
