@@ -40,9 +40,12 @@ final class UiTheme
     /**
      * The inline script of the 'auto' mode, byte for byte what {@see self::cspHash()} covers. It
      * puts the `.dark` class on the root element before the first paint and keeps it in step
-     * with the reader's system preference.
+     * with the reader's system preference. Where the root element carries `data-webhooks-theme`,
+     * as both layouts render it under 'auto', it sets the class again each time `wire:navigate`
+     * swaps in a page, on a page that carries the attribute as well, and leaves a page without it to
+     * the scheme that page brings.
      */
-    public const string SCRIPT = "(function(){var query=window.matchMedia('(prefers-color-scheme: dark)');var apply=function(dark){document.documentElement.classList.toggle('dark',dark);};apply(query.matches);query.addEventListener('change',function(event){apply(event.matches);});})();";
+    public const string SCRIPT = "(function(){var mark='data-webhooks-theme';var marked=document.documentElement.hasAttribute(mark);var query=window.matchMedia('(prefers-color-scheme: dark)');var apply=function(){var root=document.documentElement;if(marked&&!root.hasAttribute(mark)){return;}root.classList.toggle('dark',query.matches);};apply();query.addEventListener('change',apply);if(marked){document.addEventListener('livewire:navigating',function(event){var detail=event.detail;if(detail&&typeof detail.onSwap==='function'){detail.onSwap(apply);}});}})();";
 
     /**
      * A registered per-request CSP-nonce source. Held here rather than in config because a

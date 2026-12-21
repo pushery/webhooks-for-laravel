@@ -49,7 +49,7 @@ final class WebhooksDashboardServiceProvider extends ServiceProvider
 
     /**
      * Whether the bundled materialized-view migration is registered automatically.
-     * Disable with self::ignoreMigrations() to publish and manage it in the host app.
+     * Disable with self::ignoreMigrations() to keep it in a migration of the host app.
      */
     public static bool $runsMigrations = true;
 

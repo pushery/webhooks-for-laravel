@@ -98,24 +98,26 @@ is replaced whole and never appended to (`platform.catalog`,
 write `=> null` — removing the key means "no opinion" and gives you the default
 back.
 
-Migrations are published **one tag per layer**, never all at once: a published
-migration *runs*, so publishing every tag would create tables for layers the
-application never enabled.
+The migrations run from the package: every enabled layer registers its own,
+and `php artisan migrate` runs them. To keep the tables in migrations of the
+app instead, call `ignoreMigrations()` on that layer's provider from a service
+provider's `register()` — `WebhooksServiceProvider`, `ServerServiceProvider`,
+`WebhookClientServiceProvider` or `WebhooksDashboardServiceProvider`, one per
+layer — and copy that layer's files from the package into `database/migrations`
+itself, under their own names: the Platform's from
+`vendor/pushery/webhooks-for-laravel/database/migrations`, the other layers'
+from its `client`, `server`, `outbox` and `dashboard` subdirectories.
+
+The migration tags are deprecated and leave with the next major release. Do
+not publish one:
 
 | Tag | Publishes |
 | --- | --- |
-| `webhooks-migrations` | Platform: subscriptions + the delivery log |
-| `webhooks-client-migrations` | Client: `webhook_calls` |
-| `webhooks-server-migrations` | Server: `webhook_server_deliveries` for persistence, `webhook_delivery_streams` for ordered delivery |
-| `webhooks-outbox-migrations` | The outbox: `webhook_outbox` and `webhook_outbox_streams` |
-| `webhooks-dashboard-migrations` | The dashboard's hourly materialized view |
-
-Publishing migrations is itself optional: left alone, every enabled layer
-registers its own and `php artisan migrate` runs them. To manage them in the app
-instead, call `ignoreMigrations()` on that layer's provider from a service
-provider's `register()` — `WebhooksServiceProvider`, `ServerServiceProvider`,
-`WebhookClientServiceProvider` or `WebhooksDashboardServiceProvider`, one per
-layer.
+| `webhooks-migrations` | Deprecated. Platform: subscriptions + the delivery log |
+| `webhooks-client-migrations` | Deprecated. Client: `webhook_calls` |
+| `webhooks-server-migrations` | Deprecated. Server: `webhook_server_deliveries` for persistence, `webhook_delivery_streams` for ordered delivery |
+| `webhooks-outbox-migrations` | Deprecated. The outbox: `webhook_outbox` and `webhook_outbox_streams` |
+| `webhooks-dashboard-migrations` | Deprecated. The dashboard's hourly materialized view |
 
 The remaining tags publish what a host may restyle or reword. A published view
 replaces the package's own, so it no longer picks up fixes from later versions:
@@ -166,7 +168,7 @@ with `->useBearerToken($token)`, sent as `Authorization: Bearer` beside the sign
 and sealed in the queue like the secret. To send the key that holds at each attempt,
 name a class implementing `Pushery\Webhooks\Server\Delivery\ResolvesBearerTokens` with
 `->resolveBearerTokenUsing()`. Never put such a key into `withHeaders()`: those headers
-stand in the queue in cleartext.
+are stored in the queue in cleartext.
 
 An event about one resource carries it in the shape of the API with
 `->payload(Pushery\Webhooks\Server\JsonApiPayload::for($type, $resource))`, where
@@ -499,8 +501,9 @@ this; it passes carrier-grade NAT, site-local IPv6 and `::7f00:1` as public.
 
 - Do not enable every layer to "see what it does". Each one that persists adds
   tables and queries; the gates exist so an application pays only for what it uses.
-- Do not publish every migration tag. A published migration runs — publish only
-  the layers the application actually switched on.
+- Do not publish a migration tag. The tags are deprecated, and a published
+  migration runs beside the file the package registers: copy the layer's files
+  instead, after calling `ignoreMigrations()` on its provider.
 - Do not set `server.enabled=false` alone to stop outbound delivery. Platform
   boots Server regardless; set both.
 - Do not dispatch without `useSecret()`, `useSecrets()` or `resolveSecretsUsing()`

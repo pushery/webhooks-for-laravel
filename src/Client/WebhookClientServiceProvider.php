@@ -33,7 +33,7 @@ final class WebhookClientServiceProvider extends ServiceProvider
 
     /**
      * Whether the bundled client migration is registered automatically. Disable with
-     * self::ignoreMigrations() to publish and manage it in the host app instead.
+     * self::ignoreMigrations() to keep its table in a migration of the host app instead.
      */
     public static bool $runsMigrations = true;
 

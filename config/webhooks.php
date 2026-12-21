@@ -59,7 +59,7 @@ return [
     |
     | A host that keeps its tenants in one database under row level security keeps
     | the schedule on and names a tenant scope instead ('platform.tenant_scope'), so
-    | the commands that read a tenant's endpoints reach them in its context.
+    | the commands that read a tenant's rows reach them in its context.
     |
     */
 
@@ -393,12 +393,12 @@ return [
         // A class implementing Pushery\Webhooks\Platform\Tenancy\OutboundTenantScope, for an
         // application that keeps webhook_subscriptions and webhook_deliveries in one database
         // under a row level security policy by tenant. webhooks:revoke-rotated-secrets,
-        // webhooks:refresh-endpoint-health and DeliveryEngineCheck then read the endpoints and
-        // deliveries once on the connection as it is and once inside the scope's run() for each
-        // tenant it lists, and the check adds its counts up. webhooks:outbox reads and writes the
-        // rows of a delivery in the context of the tenant whose context shows its endpoint, and
-        // sends the request outside it. Null, the default, reads them on the connection as it is,
-        // which under such a policy shows no tenant's rows.
+        // webhooks:refresh-endpoint-health, webhooks:reencrypt, webhooks:prune-orphaned-payloads
+        // and DeliveryEngineCheck then read their rows once on the connection as it is and once
+        // inside the scope's run() for each tenant it lists, and the check adds its counts up.
+        // webhooks:outbox reads and writes the rows of a delivery in the context of the tenant
+        // whose context shows its endpoint, and sends the request outside it. Null, the default,
+        // reads them on the connection as it is, which under such a policy shows no tenant's rows.
         'tenant_scope' => null,
 
         // The catalog also decides what may be registered. While it is empty — the shipped

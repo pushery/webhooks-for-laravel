@@ -6,6 +6,23 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.45.0] - 2026-12-21
+
+### 🐛 Fixed
+
+- **The refusal of a PostgreSQL-only migration on MySQL names a way that works.** It said to publish the migrations again, which leaves the earlier copies in place to run first and fail the same way. It now says to replace the published copies with the current files from the package, and the refusals of an older or a merely compatible PostgreSQL server say that the current migrations of the package build the MySQL schema.
+- **`webhooks:reencrypt` and `webhooks:prune-orphaned-payloads` reach the rows of every tenant under `webhooks.platform.tenant_scope`.** Both commands read their rows only on the connection as it is, where a row level security policy by tenant shows no tenant's rows. `webhooks:reencrypt` reported success while the secrets of the tenants' endpoints stayed under the previous key, and those endpoints could no longer sign once that key left `APP_PREVIOUS_KEYS`. It now encrypts what each tenant's context shows as well, counts a row that two contexts show once, and names a tenant whose context cannot be entered before it ends with a non-zero exit code. `webhooks:prune-orphaned-payloads` took the offloaded payload of a tenant's delivery for an orphan and deleted it. It now reads the deliveries of each tenant in that tenant's context first, and a tenant whose context cannot be entered ends the run before anything is deleted.
+- **The package's pages keep the dark scheme of a dark system after `wire:navigate`.** Under the `auto` theme the theme script set the `dark` class on the page it loaded with, and a page of the package reached from there through `wire:navigate`, such as the endpoint health board through its button on the portal, showed the light scheme until the next full load. The script now sets the class again after each such move on a page whose root element carries `data-webhooks-theme`, which both layouts render under `auto`, and leaves a page without it, one of the application's own, to the scheme it brings. The script changes with this, and so does `UiTheme::cspHash()`: a policy that reads the method follows on its own, and one that carries the value takes the new one. A published layout renders the attribute once it is published again and keeps the behavior it has until then.
+- **Setting an endpoint's options keeps an option somebody else saved in the meantime.** `Webhooks::updateOptions()` merged the options passed into the ones the model in hand carried and stored the result. A caller that had read the endpoint before somebody else saved another option wrote that option's old value back, and no event said so. The method now reads the stored options under a lock on the row and merges into those, in the transaction that writes them, which covers `SelfServiceEndpoints::change()` as well.
+
+### 🧹 Deprecated
+
+- **The five migration tags are deprecated.** `webhooks-migrations`, `webhooks-client-migrations`, `webhooks-server-migrations`, `webhooks-outbox-migrations` and `webhooks-dashboard-migrations` still publish the migrations of their layer and stay registered until the next major release, which removes them. The migrations run from the package, and the installation page, the reference of the publish tags and the Boost skill describe only that way: an application that keeps the tables in migrations of its own calls `ignoreMigrations()` on the layer's provider and copies the files of the layer from `vendor/pushery/webhooks-for-laravel/database/migrations` into `database/migrations`, under their own names. Copies published with a tag earlier stay as they are, and a migration a later release adds is copied from the package under a current timestamp.
+
+### 📚 Documentation
+
+- **The self-service guide shows the endpoint form with the toggle of an option.** The section on the options a host declares carries a picture of the form as it opens to edit an endpoint, with one declared option switched on and its hint below the switch.
+
 ## [3.44.0] - 2026-12-20
 
 ### ✨ Added
@@ -4023,7 +4040,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.44.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.45.0...HEAD
+[3.45.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.43.0...v3.44.0
 [3.43.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.41.0...v3.42.0

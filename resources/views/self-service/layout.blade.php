@@ -10,10 +10,12 @@
 
      Dark mode: WireKit's dark tokens live behind a `.dark` class on the root element, so
      this layout puts it there — mirroring the reader's system preference by default, or
-     pinned light/dark through webhooks.ui.theme. --}}
+     pinned light/dark through webhooks.ui.theme. Under auto the root element carries
+     data-webhooks-theme as well: after wire:navigate the theme script sets the class again
+     on a page that carries it, and a page of the host without it keeps its own scheme. --}}
 @php($theme = Pushery\Webhooks\Support\UiTheme::class)
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @if ($theme::forcesDark()) class="dark" @endif>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @if ($theme::forcesDark()) class="dark" @endif @if ($theme::mirrorsSystem()) data-webhooks-theme="auto" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
