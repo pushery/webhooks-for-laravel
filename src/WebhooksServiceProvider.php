@@ -47,7 +47,7 @@ final class WebhooksServiceProvider extends ServiceProvider
 
     /**
      * Whether the bundled migrations are registered automatically. Disable with
-     * self::ignoreMigrations() to publish and manage them in the host app instead.
+     * self::ignoreMigrations() to keep the tables in migrations of the host app instead.
      */
     public static bool $runsMigrations = true;
 
@@ -355,6 +355,11 @@ final class WebhooksServiceProvider extends ServiceProvider
             __DIR__.'/../config/webhooks.php' => config_path('webhooks.php'),
         ], ['webhooks', 'webhooks-config']);
 
+        // The migration tags are deprecated and stay registered until the next major release, which
+        // removes them. The migrations run from the package, and a host that keeps the tables in
+        // migrations of its own calls ignoreMigrations() on the layer's provider and copies the files
+        // of the layer; copies a host published with a tag earlier stay as they are.
+        //
         // One migration tag per layer, each landing its files flat in database/migrations.
         //
         // Publishing database/migrations/ as a directory would be the obvious thing and it

@@ -9,6 +9,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\FileAttributes;
 use Pushery\Webhooks\Client\Tenancy\TenantScopes;
+use Pushery\Webhooks\Platform\Tenancy\OutboundTenants;
 
 /**
  * Deletes offloaded payload objects on a Storage disk that no log row still points at.
@@ -129,7 +130,10 @@ final class PayloadReclaimer
      * Every object key still referenced on $disk, as a set keyed by key. Only rows on this
      * disk count — a row on another disk points at a different physical object with the same
      * content hash. A table that is not present (its layer never migrated) is skipped rather
-     * than errored, so the sweep works whether one or both layers persist.
+     * than errored, so the sweep works whether one or both layers persist. Under a tenant scope, the
+     * platform's for the deliveries and a client config's for the calls, each tenant's rows are read
+     * again in that tenant's context, and a tenant whose context cannot be entered ends the sweep
+     * before anything is deleted.
      *
      * @return array<string, true>
      */
@@ -137,7 +141,7 @@ final class PayloadReclaimer
     {
         $referenced = [];
 
-        // Two shapes in this method and the loop above cannot change the outcome:
+        // Two shapes in the readers this method calls and the loop above cannot change the outcome:
         //
         // the value stored in `$referenced[$path]` — the read is isset(), and isset() is true for
         // any stored value but null, which is not stored here;
@@ -167,15 +171,14 @@ final class PayloadReclaimer
         // and naming ours here is the bypass the model guard exists for. The rows are the answer,
         // whichever class a host reads them with.
         if (TableLookup::exists('webhook_deliveries', WebhookConnection::name())) {
-            WebhookConnection::db()->table('webhook_deliveries')
-                ->where('payload_disk', $disk)
-                ->select(['id', 'payload_path'])
-                ->lazyById(self::CHUNK)
-                ->each(function (object $row) use (&$referenced): void {
-                    if (is_string($row->payload_path)) {
-                        $referenced[$row->payload_path] = true;
-                    }
-                });
+            // A tenant scope keeps the deliveries where a row level security policy can hide them from a connection
+            // without a tenant context, and an object only those rows reference would be deleted under them. So they
+            // are read once on the connection as it is and once in the context of each tenant, and a tenant whose
+            // context cannot be entered ends the sweep here, before the disk is walked: a path no one could read is not
+            // an orphan.
+            OutboundTenants::each(function () use ($disk, &$referenced): void {
+                $this->collectDeliveryPaths($disk, $referenced);
+            });
         }
 
         if (TableLookup::exists('webhook_calls', WebhookConnection::name())) {
@@ -194,6 +197,25 @@ final class PayloadReclaimer
         }
 
         return $referenced;
+    }
+
+    /**
+     * Add every path the delivery log references on $disk to the set, as far as the connection's current context
+     * shows the log's rows.
+     *
+     * @param  array<string, true>  $referenced
+     */
+    private function collectDeliveryPaths(string $disk, array &$referenced): void
+    {
+        WebhookConnection::db()->table('webhook_deliveries')
+            ->where('payload_disk', $disk)
+            ->select(['id', 'payload_path'])
+            ->lazyById(self::CHUNK)
+            ->each(function (object $row) use (&$referenced): void {
+                if (is_string($row->payload_path)) {
+                    $referenced[$row->payload_path] = true;
+                }
+            });
     }
 
     /**

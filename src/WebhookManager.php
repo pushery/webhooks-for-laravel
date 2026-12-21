@@ -267,6 +267,10 @@ final readonly class WebhookManager
      * passed is stored even where it equals the default, so the endpoint keeps it when the declared default changes
      * later.
      *
+     * The options are merged into what the row holds when the call writes, read under a lock on the row in the
+     * transaction that writes them, so an option somebody else saved after the caller read the endpoint keeps the
+     * value they saved.
+     *
      * When a person is signed in, giving an option another value than the endpoint reads takes the ability its
      * declaration names, as {@see self::subscribe()} asks for it.
      *
@@ -285,16 +289,34 @@ final readonly class WebhookManager
             return $subscription;
         }
 
-        $before = $subscription->optionValues();
         $actor = $this->actor();
 
-        if ($actor instanceof Authenticatable) {
-            $this->refuseOptionsTheActorLacks($options, $before, $actor);
-        }
+        // The caller may have read the endpoint before somebody else saved another option, so the merge starts from
+        // the row, read under a lock and written in the same transaction, and never from the options the model in
+        // hand carries.
+        $before = WebhookConnection::db()->transaction(function () use ($subscription, $options, $actor): array {
+            $stored = $subscription->newQuery()->toBase()
+                ->where($subscription->getKeyName(), $subscription->getKey())
+                ->lockForUpdate()
+                ->value('options');
 
-        $stored = is_array($subscription->options) ? $subscription->options : [];
-        $subscription->options = array_replace($stored, $options);
-        $subscription->save();
+            // Synced as the original too: a value equal to the one the caller read is then still a change against
+            // the row, and saved.
+            $subscription->setRawAttributes(array_replace($subscription->getAttributes(), ['options' => $stored]));
+            $subscription->syncOriginalAttribute('options');
+
+            $before = $subscription->optionValues();
+
+            if ($actor instanceof Authenticatable) {
+                $this->refuseOptionsTheActorLacks($options, $before, $actor);
+            }
+
+            $current = is_array($subscription->options) ? $subscription->options : [];
+            $subscription->options = array_replace($current, $options);
+            $subscription->save();
+
+            return $before;
+        });
 
         $changed = [];
 

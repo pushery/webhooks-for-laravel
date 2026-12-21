@@ -41,8 +41,8 @@ final class ServerServiceProvider extends ServiceProvider
 
     /**
      * Whether the Server layer's migrations are registered automatically when persistence,
-     * ordered delivery or the outbox is enabled. Disable with self::ignoreMigrations() to publish
-     * and manage them in the host app instead.
+     * ordered delivery or the outbox is enabled. Disable with self::ignoreMigrations() to keep
+     * the tables in migrations of the host app instead.
      */
     public static bool $runsMigrations = true;
 

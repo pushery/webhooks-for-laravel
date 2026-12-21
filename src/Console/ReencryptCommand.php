@@ -12,11 +12,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Encryption\Encrypter as FrameworkEncrypter;
 use Illuminate\Support\Facades\Config;
 use Pushery\Webhooks\Models\WebhookSubscription;
+use Pushery\Webhooks\Platform\Tenancy\OutboundTenants;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
 use Pushery\Webhooks\Server\Models\WebhookOutboxEntry;
+use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\Support\WebhookConnection;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Throwable;
 
 /**
  * Encrypts every value this package keeps at rest under the application key again, under the
@@ -40,6 +43,14 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * value no configured key opens fails the run as it would, and the counts are the ones the next
  * run would write. A host checks a rotation with it before the previous key leaves the list.
  *
+ * Under a tenant scope (`webhooks.platform.tenant_scope`) both walks run once on the connection as
+ * it is and once in the context of each tenant, so a row level security policy hides no value from
+ * them. The rows a pass reached are left out of the passes after it, so a row counts once. Where a
+ * tenant's context opens a transaction, the transaction of each row nests in it, and the rows of
+ * the tenant stay locked until its pass ends. A tenant whose context cannot be entered, or whose
+ * pass breaks off, is named as one whose values may still be under a previous key, and the run
+ * ends with a non-zero exit code.
+ *
  * @internal
  */
 #[AsCommand(name: 'webhooks:reencrypt')]
@@ -54,6 +65,7 @@ final class ReencryptCommand extends Command
     {
         $failed = false;
         $write = $this->option('dry-run') !== true;
+        $settings = new Settings;
 
         if (Config::boolean('webhooks.platform.enabled', true)) {
             // The `encrypted` cast encrypts with the encrypter a host set through
@@ -61,7 +73,7 @@ final class ReencryptCommand extends Command
             $failed = $this->summarize(
                 'Endpoint secrets',
                 'endpoints',
-                $this->reencryptSecrets(Model::$encrypter ?? $encrypter, $write),
+                $this->reencryptSecrets(Model::$encrypter ?? $encrypter, $write, $settings),
                 'without that key those secrets are lost, and the endpoints have to be registered again',
                 $write,
             );
@@ -73,7 +85,7 @@ final class ReencryptCommand extends Command
             $failed = $this->summarize(
                 'Outbox entries',
                 'entries',
-                $this->reencryptOutbox($encrypter, $write),
+                $this->reencryptOutbox($encrypter, $write, $settings),
                 'without that key those entries can never be sent',
                 $write,
             ) || $failed;
@@ -87,11 +99,11 @@ final class ReencryptCommand extends Command
     }
 
     /**
-     * @return array{again: int, already: int, unreadable: list<string>}
+     * @return array{again: int, already: int, unreadable: list<string>, unreached: list<string>}
      */
-    private function reencryptSecrets(Encrypter $encrypter, bool $write): array
+    private function reencryptSecrets(Encrypter $encrypter, bool $write, Settings $settings): array
     {
-        return $this->eachRow(WebhookSubscription::model(), $write, function (WebhookSubscription $subscription) use ($encrypter): array {
+        $reseal = function (WebhookSubscription $subscription) use ($encrypter): array {
             $changes = [];
 
             foreach (['secret', 'previous_secret'] as $column) {
@@ -104,7 +116,9 @@ final class ReencryptCommand extends Command
             }
 
             return $changes;
-        });
+        };
+
+        return $this->inEveryContext($settings, WebhookSubscription::model(), $write, $reseal);
     }
 
     /**
@@ -113,11 +127,11 @@ final class ReencryptCommand extends Command
      * may have written the outer one again under the current key while the inner ones kept the
      * key the entry was recorded with.
      *
-     * @return array{again: int, already: int, unreadable: list<string>}
+     * @return array{again: int, already: int, unreadable: list<string>, unreached: list<string>}
      */
-    private function reencryptOutbox(Encrypter $encrypter, bool $write): array
+    private function reencryptOutbox(Encrypter $encrypter, bool $write, Settings $settings): array
     {
-        return $this->eachRow(WebhookOutboxEntry::model(), $write, function (WebhookOutboxEntry $entry) use ($encrypter): array {
+        $reseal = function (WebhookOutboxEntry $entry) use ($encrypter): array {
             $sealed = $entry->getRawOriginal('delivery');
             $data = $entry->deliveryData();
 
@@ -144,13 +158,16 @@ final class ReencryptCommand extends Command
             }
 
             return [];
-        });
+        };
+
+        return $this->inEveryContext($settings, WebhookOutboxEntry::model(), $write, $reseal);
     }
 
     /**
-     * Walks every row of $model's table and writes the columns $reseal returns for it, each row
-     * read again under a lock in a transaction of its own. Without $write the walk is the same and
-     * the write is left out, so the count is the one a run would write.
+     * Walks every row of $model's table the connection's current context shows and writes the
+     * columns $reseal returns for it, each row read again under a lock in a transaction of its own.
+     * A row whose key is in $seen was reached by an earlier pass and is left to it. Without $write
+     * the walk is the same and the write is left out, so the count is the one a run would write.
      *
      * The global scopes of a host's subclass are left out: a row such a scope hides holds its
      * values under the previous key all the same, and they are lost with that key.
@@ -158,19 +175,27 @@ final class ReencryptCommand extends Command
      * @template TModel of Model
      *
      * @param  class-string<TModel>  $model
+     * @param  array<string, int>  $seen  the rows an earlier pass reached, by key
      * @param  Closure(TModel): array<string, string>  $reseal  the encrypted columns to write, none when every value is under the current key
-     * @return array{again: int, already: int, unreadable: list<string>}
+     * @return array{again: int, already: int, unreadable: list<string>, keys: list<string>}
      */
-    private function eachRow(string $model, bool $write, Closure $reseal): array
+    private function eachRow(string $model, bool $write, array $seen, Closure $reseal): array
     {
-        /** @var array{again: int, already: int, unreadable: list<string>} $tally */
-        $tally = ['again' => 0, 'already' => 0, 'unreadable' => []];
+        /** @var array{again: int, already: int, unreadable: list<string>, keys: list<string>} $tally */
+        $tally = ['again' => 0, 'already' => 0, 'unreadable' => [], 'keys' => []];
 
         $model::query()
             ->withoutGlobalScopes()
             ->select(new $model()->getKeyName())
-            ->eachById(function (Model $row) use ($model, $write, $reseal, &$tally): void {
+            ->eachById(function (Model $row) use ($model, $write, $seen, $reseal, &$tally): void {
                 $key = $row->getKey();
+                $id = is_scalar($key) ? (string) $key : 'unknown';
+
+                if (isset($seen[$id])) {
+                    return;
+                }
+
+                $tally['keys'][] = $id;
 
                 try {
                     $written = WebhookConnection::db()->transaction(static function () use ($model, $key, $write, $reseal): ?bool {
@@ -197,7 +222,7 @@ final class ReencryptCommand extends Command
                     });
                 } catch (DecryptException) {
                     // The key, never the value: what could not be decrypted is a secret.
-                    $tally['unreadable'][] = is_scalar($key) ? (string) $key : 'unknown';
+                    $tally['unreadable'][] = $id;
 
                     return;
                 }
@@ -208,6 +233,59 @@ final class ReencryptCommand extends Command
                     $tally['already']++;
                 }
             });
+
+        return $tally;
+    }
+
+    /**
+     * Walks $model's table on the connection as it is and once in the context of each tenant of
+     * `webhooks.platform.tenant_scope`, and adds up what the passes came to. The rows a pass reached
+     * are left out of the passes after it, so a row two contexts show counts once.
+     *
+     * A tenant whose context cannot be entered, or whose pass breaks off, hands back nothing and is
+     * listed as unreached. The rows its pass reached stay open to the passes after it, because the
+     * context may have rolled back what the pass wrote. An exception the host names under
+     * `core.passes_through` ends the run.
+     *
+     * @template TModel of Model
+     *
+     * @param  class-string<TModel>  $model
+     * @param  Closure(TModel): array<string, string>  $reseal  the encrypted columns to write, none when every value is under the current key
+     * @return array{again: int, already: int, unreadable: list<string>, unreached: list<string>}
+     */
+    private function inEveryContext(Settings $settings, string $model, bool $write, Closure $reseal): array
+    {
+        /** @var array<string, int> $seen */
+        $seen = [];
+        /** @var list<string> $unreached */
+        $unreached = [];
+
+        $passes = OutboundTenants::each(
+            function () use ($model, $write, $reseal, &$seen): array {
+                $pass = $this->eachRow($model, $write, $seen, $reseal);
+                $seen += array_flip($pass['keys']);
+
+                return $pass;
+            },
+            static function (string $tenant, Throwable $failure) use ($settings, &$unreached): void {
+                if ($settings->passesThrough($failure)) {
+                    throw $failure;
+                }
+
+                $unreached[] = $tenant;
+
+                report($failure);
+            },
+        );
+
+        /** @var array{again: int, already: int, unreadable: list<string>, unreached: list<string>} $tally */
+        $tally = ['again' => 0, 'already' => 0, 'unreadable' => [], 'unreached' => $unreached];
+
+        foreach ($passes as $pass) {
+            $tally['again'] += $pass['again'];
+            $tally['already'] += $pass['already'];
+            $tally['unreadable'] = [...$tally['unreadable'], ...$pass['unreadable']];
+        }
 
         return $tally;
     }
@@ -245,8 +323,8 @@ final class ReencryptCommand extends Command
     /**
      * Writes what one kind of row came to, or would come to on a dry run.
      *
-     * @param  array{again: int, already: int, unreadable: list<string>}  $tally
-     * @return bool whether a row could not be decrypted
+     * @param  array{again: int, already: int, unreadable: list<string>, unreached: list<string>}  $tally
+     * @return bool whether a row could not be decrypted, or the rows of a tenant could not be reached
      */
     private function summarize(string $kind, string $rows, array $tally, string $consequence, bool $written): bool
     {
@@ -258,20 +336,29 @@ final class ReencryptCommand extends Command
             $tally['already'],
         )));
 
-        if ($tally['unreadable'] === []) {
-            return false;
+        if ($tally['unreadable'] !== []) {
+            $this->error(OutputFormatter::escape(sprintf(
+                '%s: %d cannot be decrypted with APP_KEY or any key in APP_PREVIOUS_KEYS (%s %s). '
+                .'Add the key they were encrypted under to APP_PREVIOUS_KEYS and run this again; %s.',
+                $kind,
+                count($tally['unreadable']),
+                $rows,
+                implode(', ', $tally['unreadable']),
+                $consequence,
+            )));
         }
 
-        $this->error(OutputFormatter::escape(sprintf(
-            '%s: %d cannot be decrypted with APP_KEY or any key in APP_PREVIOUS_KEYS (%s %s). '
-            .'Add the key they were encrypted under to APP_PREVIOUS_KEYS and run this again; %s.',
-            $kind,
-            count($tally['unreadable']),
-            $rows,
-            implode(', ', $tally['unreadable']),
-            $consequence,
-        )));
+        if ($tally['unreached'] !== []) {
+            $this->error(OutputFormatter::escape(sprintf(
+                '%s: %d tenant(s) could not be reached, and their %s may still hold values under a previous key: %s. '
+                .'Run this again once their context can be entered, before the previous key leaves APP_PREVIOUS_KEYS.',
+                $kind,
+                count($tally['unreached']),
+                $rows,
+                implode(', ', $tally['unreached']),
+            )));
+        }
 
-        return true;
+        return $tally['unreadable'] !== [] || $tally['unreached'] !== [];
     }
 }

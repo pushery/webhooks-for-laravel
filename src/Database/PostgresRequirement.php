@@ -16,10 +16,11 @@ use RuntimeException;
  * syntax error deep inside a raw statement. This turns that into one clear message up front.
  *
  * The package itself runs on PostgreSQL 13+ or MySQL 8.4+; this guard only rejects the
- * PostgreSQL migration profile on a non-PostgreSQL driver. A host on MySQL re-publishes the
- * migrations to get the MySQL schema (see {@see DatabaseRequirement}). On Laravel Cloud
- * either the first-party MySQL 8.4 database or Neon (PostgreSQL) works — run the migration
- * set that matches the engine you choose.
+ * PostgreSQL migration profile on a non-PostgreSQL driver. A host whose copies of the migrations
+ * have that profile replaces them on MySQL with the current migrations of the package, which
+ * build the MySQL schema (see {@see DatabaseRequirement}). On Laravel Cloud either the
+ * first-party MySQL 8.4 database or Neon (PostgreSQL) works — run the migration set that
+ * matches the engine you choose.
  */
 final class PostgresRequirement
 {
@@ -64,9 +65,9 @@ final class PostgresRequirement
         throw new RuntimeException(sprintf(
             'This migration builds a PostgreSQL-only table (jsonb, GIN indexes, declarative range '
             .'partitioning), but the [%s] connection uses the [%s] driver. The package itself now also '
-            .'runs on MySQL 8.4+ — re-publish the migrations (php artisan vendor:publish --tag=webhooks-'
-            .'migrations, --tag=webhooks-client-migrations, …) to get the MySQL schema, point the '
-            .'persistent layers at a PostgreSQL connection (WEBHOOKS_DB_CONNECTION), or run send-only '
+            .'runs on MySQL 8.4+ — replace the published copies of its migrations with the current '
+            .'files from the package to get the MySQL schema, point the persistent layers at a '
+            .'PostgreSQL connection (WEBHOOKS_DB_CONNECTION), or run send-only '
             .'(WEBHOOKS_PLATFORM_ENABLED=false) with no database at all.',
             $resolved->getName(),
             $driver,
@@ -92,8 +93,8 @@ final class PostgresRequirement
             'The [%s] PostgreSQL connection reports version %s, but this package requires '
             .'PostgreSQL %s+, the oldest it supports. Its tables use jsonb, '
             .'GIN indexes and declarative range partitioning, so an older server fails somewhere '
-            .'inside a migration instead of here. Upgrade the server, or use MySQL 8.4+ and '
-            .'re-publish the migrations to get that schema.',
+            .'inside a migration instead of here. Upgrade the server, or use MySQL 8.4+, where the current '
+            .'migrations of the package build the MySQL schema.',
             $name,
             $version,
             self::MIN_VERSION,
@@ -129,7 +130,8 @@ final class PostgresRequirement
             'The [%s] connection uses the pgsql driver, but its server reports itself as [%s], which is '
             .'not PostgreSQL. A server that only speaks its protocol fails somewhere inside a migration '
             .'instead of here: the tables use declarative range partitioning, materialized views and GIN '
-            .'indexes. Use PostgreSQL %s+, or MySQL 8.4+ and re-publish the migrations to get that schema.',
+            .'indexes. Use PostgreSQL %s+, or MySQL 8.4+, where the current migrations of the package '
+            .'build the MySQL schema.',
             $name,
             is_string($banner) ? mb_strimwidth($banner, 0, 80, '…') : 'no version at all',
             self::MIN_VERSION,
