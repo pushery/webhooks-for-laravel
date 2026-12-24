@@ -80,20 +80,4 @@ final class OutboundTenants
 
         return $results;
     }
-
-    /**
-     * The count the work returns, added up over the run on the connection and the run of each tenant.
-     *
-     * @param  Closure(): int  $count
-     */
-    public static function sum(Closure $count): int
-    {
-        $total = 0;
-
-        foreach (self::each($count) as $part) {
-            $total += $part;
-        }
-
-        return $total;
-    }
 }

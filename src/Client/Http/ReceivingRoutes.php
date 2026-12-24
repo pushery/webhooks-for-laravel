@@ -31,18 +31,22 @@ final class ReceivingRoutes
     /**
      * The receiving routes among every route the router holds.
      *
+     * A cached collection builds each route of the application when it is asked for all of them, so only its receiving
+     * ones are asked for.
+     *
      * @internal
      *
      * @return list<Route>
      */
     public static function all(Router $router): array
     {
+        $collection = $router->getRoutes();
         $routes = [];
 
         // `getRoutes()` is typed as the collection interface, which is not iterable — the
         // concrete RouteCollection is. Asking it for its array is one call and keeps the loop
         // honestly typed rather than asserting around the declaration.
-        foreach ($router->getRoutes()->getRoutes() as $route) {
+        foreach ($collection instanceof CompiledRouteCollection ? CachedReceivingRoutes::among($collection) : $collection->getRoutes() as $route) {
             if (self::isReceiving($route)) {
                 $routes[] = $route;
             }
@@ -54,9 +58,9 @@ final class ReceivingRoutes
     /**
      * The method and the path pattern of each receiving route, for a request the router has not matched yet.
      *
-     * A cached collection builds every route when it is asked for them, so its answer is kept for as long as the
-     * collection lives, which under Octane is every request the worker serves. A collection that is not cached is
-     * read each time, so that a route added to it later counts.
+     * The answer for a cached collection is kept for as long as the collection lives, which under Octane is every
+     * request the worker serves. Under PHP-FPM that is one request, so the answer has to be cheap to build as well. A
+     * collection that is not cached is read each time, so that a route added to it later counts.
      *
      * @internal
      *
