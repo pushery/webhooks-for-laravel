@@ -6,6 +6,13 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 From 3.16.0 on, a release carries only the sections that have an entry, each heading with its sign, in this order: Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed and Documentation. The releases before it keep the headings they were published with.
 
+## [3.45.1] - 2026-12-24
+
+### ⚡ Performance
+
+- **`DeliveryEngineCheck` enters the context of each tenant once per run.** Under `webhooks.platform.tenant_scope` each of its counts went over the tenants on its own, up to seven times in one run. Each time it asked the scope for its tenants again and opened one `run()` per tenant, which costs a transaction and the statement that sets the context. All counts of a tenant are taken in one `run()` now, and the scope is asked for its tenants once. The counts and the result of the check stay the same.
+- **The raw-body capture no longer builds every route of the application.** Before each request it asks whether the request addresses a receiving route. With cached routes it built an object for every route of the application to find out, and under PHP-FPM it did that on every request, whatever its address: about 3 ms on an application with 870 routes. It builds the receiving routes alone now.
+
 ## [3.45.0] - 2026-12-21
 
 ### 🐛 Fixed
@@ -4040,7 +4047,8 @@ PostgreSQL-native.
   (`WebhooksUiServiceProvider`, not auto-registered), in two variants: neutral Tailwind
   (`webhooks-ui`) and WireKit-styled (`webhooks-ui-wirekit`).
 
-[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.45.0...HEAD
+[Unreleased]: https://github.com/pushery/webhooks-for-laravel/compare/v3.45.1...HEAD
+[3.45.1]: https://github.com/pushery/webhooks-for-laravel/compare/v3.45.0...v3.45.1
 [3.45.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.43.0...v3.44.0
 [3.43.0]: https://github.com/pushery/webhooks-for-laravel/compare/v3.42.0...v3.43.0

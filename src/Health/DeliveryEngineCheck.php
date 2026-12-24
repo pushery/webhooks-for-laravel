@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pushery\Webhooks\Health;
 
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Config;
 use Pushery\Webhooks\Client\Models\WebhookCall;
@@ -52,7 +53,8 @@ use Spatie\Health\Checks\Result;
  * Under a tenant scope (`webhooks.platform.tenant_scope`) every count it takes through
  * `webhook_deliveries` and `webhook_subscriptions` is read once on the connection as it is and
  * once in the context of each tenant, and added up, so a row level security policy on those
- * tables hides no tenant's rows from it.
+ * tables hides no tenant's rows from it. A run enters the context of a tenant once, for all its
+ * counts together.
  */
 final class DeliveryEngineCheck extends Check
 {
@@ -283,14 +285,14 @@ final class DeliveryEngineCheck extends Check
             );
         }
 
-        $counts = $this->deliveryCounts();
-        $disabled = $this->disabledEndpoints();
-        $stalledPending = $this->pendingLimitMinutes === null ? null : $this->stalledPending($this->pendingLimitMinutes);
-        $overdueRetries = $this->retryLimitMinutes === null ? null : $this->overdueRetries($this->retryLimitMinutes);
-        $breakerDisabled = $this->warnOnlyAboutBreakerDisabledEndpoints ? $this->breakerDisabledEndpoints() : null;
-        $failing = $this->warnOnFailingEndpoints ? $this->failingEndpoints() : null;
+        $counts = $this->countsOfEveryTenant();
+        $disabled = $counts['disabled'];
+        $stalledPending = $counts['stalled'] ?? null;
+        $overdueRetries = $counts['overdue'] ?? null;
+        $breakerDisabled = $counts['breaker_disabled'] ?? null;
+        $failing = $counts['failing'] ?? null;
         $drift = $this->warnOnPartitionDrift ? $this->partitionDrift() : null;
-        $outlived = $this->warnOnOutlivedRetention ? $this->outlivedRetention() : null;
+        $outlived = isset($counts['outlived']) ? $this->outlivedRetention($counts['outlived']) : null;
 
         $settled = $counts['succeeded'] + $counts['failed'] + $counts['exhausted'];
         $rate = $settled > 0 ? round(($counts['failed'] + $counts['exhausted']) / $settled * 100, 1) : null;
@@ -299,7 +301,11 @@ final class DeliveryEngineCheck extends Check
         // may rely on that, so the rate goes in as its written form and is absent without a sample.
         $result->meta([
             'window_hours' => $this->windowHours,
-            ...$counts,
+            'succeeded' => $counts['succeeded'],
+            'failed' => $counts['failed'],
+            'exhausted' => $counts['exhausted'],
+            'refused' => $counts['refused'],
+            'pending' => $counts['pending'],
             ...($rate === null ? [] : ['failure_rate_percent' => $this->machinePercent($rate)]),
             'disabled_endpoints' => $disabled,
             // Present only where a host asked for the measurement, so a check configured as before
@@ -447,6 +453,67 @@ final class DeliveryEngineCheck extends Check
     }
 
     /**
+     * The counts that depend on what a tenant's context shows, each added up over every tenant: the
+     * deliveries of the window by status, the switched-off endpoints, and whatever else a host asked
+     * for, under a name of its own each.
+     *
+     * All of them are taken in one visit, because each visit costs the host's scope a transaction. The
+     * times they are bounded by are read before the first one, so they are the same for every tenant.
+     *
+     * @return array<string, int>
+     */
+    private function countsOfEveryTenant(): array
+    {
+        $since = Timestamp::forDialect(WebhookConnection::dialect(), now()->subHours($this->windowHours));
+
+        /** @var array<string, Closure(): int> $reads */
+        $reads = ['disabled' => $this->disabledEndpoints(...)];
+
+        if ($this->pendingLimitMinutes !== null) {
+            [$from, $until] = $this->agedRange($this->pendingLimitMinutes);
+            $reads['stalled'] = fn (): int => $this->stalledPending($from, $until);
+        }
+
+        if ($this->retryLimitMinutes !== null) {
+            [$from, $until] = $this->agedRange($this->retryLimitMinutes);
+            $reads['overdue'] = fn (): int => $this->overdueRetries($from, $until);
+        }
+
+        if ($this->warnOnlyAboutBreakerDisabledEndpoints) {
+            $reads['breaker_disabled'] = $this->breakerDisabledEndpoints(...);
+        }
+
+        if ($this->warnOnFailingEndpoints) {
+            $reads['failing'] = $this->failingEndpoints(...);
+        }
+
+        if ($this->warnOnOutlivedRetention) {
+            $before = $this->deliveryRetentionBound();
+            $reads['outlived'] = fn (): int => $this->deliveriesBefore($before);
+        }
+
+        $visits = OutboundTenants::each(function () use ($since, $reads): array {
+            $counts = $this->deliveryCounts($since);
+
+            foreach ($reads as $name => $read) {
+                $counts[$name] = $read();
+            }
+
+            return $counts;
+        });
+
+        $total = [];
+
+        foreach ($visits as $counts) {
+            foreach ($counts as $name => $count) {
+                $total[$name] = ($total[$name] ?? 0) + $count;
+            }
+        }
+
+        return $total;
+    }
+
+    /**
      * What the partitions of the delivery log look like against the provisioned window, or null where
      * the log is not partitioned.
      *
@@ -472,24 +539,13 @@ final class DeliveryEngineCheck extends Check
      * The rows each log keeps a day past its retention, by the name the warning gives the log, for
      * the logs whose layer is on.
      *
-     * The delivery log keeps whole UTC months: `webhooks:partition-maintenance` drops or deletes what
-     * lies before the first day of the month `retention_months` back, so the bound is that day as the
-     * command computed it a day ago. Under a tenant scope its rows are counted in the context of each
-     * tenant as well, where a row level security policy shows them.
-     *
+     * @param  int  $deliveries  what the delivery log keeps, counted in the context of every tenant
      * @return array<string, int>
      */
-    private function outlivedRetention(): array
+    private function outlivedRetention(int $deliveries): array
     {
         $dayAgo = CarbonImmutable::now('UTC')->subDay();
-        $cutoff = $dayAgo->startOfMonth()->subMonths(new Settings()->retentionMonths());
-
-        $before = Timestamp::forDialect(WebhookConnection::dialect(), $cutoff);
-        $rows = [
-            'delivery log' => OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
-                ->where('created_at', '<', $before)
-                ->count()),
-        ];
+        $rows = ['delivery log' => $deliveries];
 
         if (Config::boolean('webhooks.client.enabled', false)) {
             $rows['call log'] = $this->prunableBefore(
@@ -516,6 +572,26 @@ final class DeliveryEngineCheck extends Check
         }
 
         return $rows;
+    }
+
+    /**
+     * The moment before which the delivery log keeps no row a day after its retention ended, written for
+     * the engine that holds the table. The log keeps whole UTC months: `webhooks:partition-maintenance`
+     * drops or deletes what lies before the first day of the month `retention_months` back, so this is
+     * that day as the command computed it a day ago.
+     */
+    private function deliveryRetentionBound(): string
+    {
+        $cutoff = CarbonImmutable::now('UTC')->subDay()->startOfMonth()->subMonths(new Settings()->retentionMonths());
+
+        return Timestamp::forDialect(WebhookConnection::dialect(), $cutoff);
+    }
+
+    private function deliveriesBefore(string $moment): int
+    {
+        return WebhookConnection::db()->table('webhook_deliveries')
+            ->where('created_at', '<', $moment)
+            ->count();
     }
 
     /**
@@ -577,10 +653,8 @@ final class DeliveryEngineCheck extends Check
     /**
      * @return array{succeeded: int, failed: int, exhausted: int, refused: int, pending: int}
      */
-    private function deliveryCounts(): array
+    private function deliveryCounts(string $since): array
     {
-        $since = Timestamp::forDialect(WebhookConnection::dialect(), now()->subHours($this->windowHours));
-
         $select = [];
 
         foreach ([DeliveryStatus::Succeeded, DeliveryStatus::Failed, DeliveryStatus::Exhausted, DeliveryStatus::Refused, DeliveryStatus::Pending] as $status) {
@@ -588,22 +662,22 @@ final class DeliveryEngineCheck extends Check
         }
 
         $sql = 'SELECT '.implode(', ', $select).' FROM webhook_deliveries WHERE created_at >= ?';
-        $rows = OutboundTenants::each(static fn (): array => (array) WebhookConnection::db()->selectOne($sql, [$since]));
+        $row = (array) WebhookConnection::db()->selectOne($sql, [$since]);
 
         return [
-            'succeeded' => $this->countAcross($rows, 'succeeded'),
-            'failed' => $this->countAcross($rows, 'failed'),
-            'exhausted' => $this->countAcross($rows, 'exhausted'),
-            'refused' => $this->countAcross($rows, 'refused'),
-            'pending' => $this->countAcross($rows, 'pending'),
+            'succeeded' => $this->countIn($row, 'succeeded'),
+            'failed' => $this->countIn($row, 'failed'),
+            'exhausted' => $this->countIn($row, 'exhausted'),
+            'refused' => $this->countIn($row, 'refused'),
+            'pending' => $this->countIn($row, 'pending'),
         ];
     }
 
     private function disabledEndpoints(): int
     {
-        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_subscriptions')
+        return WebhookConnection::db()->table('webhook_subscriptions')
             ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
-            ->count());
+            ->count();
     }
 
     /**
@@ -612,15 +686,13 @@ final class DeliveryEngineCheck extends Check
      * The read covers one window's worth of creation times, ending at the limit, so it stays bounded
      * on both sides whatever the limit is and can never be an empty range.
      */
-    private function stalledPending(int $limitMinutes): int
+    private function stalledPending(string $from, string $until): int
     {
-        [$from, $until] = $this->agedRange($limitMinutes);
-
-        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
+        return WebhookConnection::db()->table('webhook_deliveries')
             ->where('status', DeliveryStatus::Pending->value)
             ->where('created_at', '>=', $from)
             ->where('created_at', '<', $until)
-            ->count());
+            ->count();
     }
 
     /**
@@ -628,18 +700,16 @@ final class DeliveryEngineCheck extends Check
      * ago, to an endpoint that is switched on. The retries of a switched-off endpoint stopped on
      * purpose, and the disabled-endpoint warning is the one that reports it.
      */
-    private function overdueRetries(int $limitMinutes): int
+    private function overdueRetries(string $from, string $until): int
     {
-        [$from, $until] = $this->agedRange($limitMinutes);
-
-        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_deliveries')
+        return WebhookConnection::db()->table('webhook_deliveries')
             ->join('webhook_subscriptions', 'webhook_subscriptions.id', '=', 'webhook_deliveries.subscription_id')
             ->where('webhook_deliveries.status', DeliveryStatus::Failed->value)
             ->where('webhook_deliveries.created_at', '>=', $from)
             ->where('webhook_deliveries.created_at', '<', $until)
             ->where('webhook_subscriptions.is_active', true)
             ->whereNull('webhook_subscriptions.disabled_at')
-            ->count());
+            ->count();
     }
 
     /**
@@ -667,16 +737,14 @@ final class DeliveryEngineCheck extends Check
      */
     private function breakerDisabledEndpoints(): int
     {
-        return OutboundTenants::sum(static function (): int {
-            $rows = WebhookConnection::db()->table('webhook_subscriptions')
-                ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
-                ->get()
-                ->all();
+        $rows = WebhookConnection::db()->table('webhook_subscriptions')
+            ->where(static fn (Builder $query): Builder => $query->where('is_active', false)->orWhereNotNull('disabled_at'))
+            ->get()
+            ->all();
 
-            return WebhookSubscription::model()::hydrate($rows)
-                ->filter(static fn (WebhookSubscription $subscription): bool => $subscription->wasAutoDisabled())
-                ->count();
-        });
+        return WebhookSubscription::model()::hydrate($rows)
+            ->filter(static fn (WebhookSubscription $subscription): bool => $subscription->wasAutoDisabled())
+            ->count();
     }
 
     /**
@@ -685,27 +753,11 @@ final class DeliveryEngineCheck extends Check
      */
     private function failingEndpoints(): int
     {
-        return OutboundTenants::sum(static fn (): int => WebhookConnection::db()->table('webhook_subscriptions')
+        return WebhookConnection::db()->table('webhook_subscriptions')
             ->where('is_active', true)
             ->whereNull('disabled_at')
             ->where('health_status', HealthStatus::Failing->value)
-            ->count());
-    }
-
-    /**
-     * One count added up over the aggregate rows of every pass.
-     *
-     * @param  list<array<mixed>>  $rows
-     */
-    private function countAcross(array $rows, string $column): int
-    {
-        $count = 0;
-
-        foreach ($rows as $row) {
-            $count += $this->countIn($row, $column);
-        }
-
-        return $count;
+            ->count();
     }
 
     /**
