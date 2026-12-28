@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Str;
 use Override;
 use Pushery\Webhooks\Database\Concerns\HasZonedTimestamps;
 use Pushery\Webhooks\Database\Concerns\Replaceable;
@@ -20,6 +19,7 @@ use Pushery\Webhooks\Database\Concerns\ScopesByTimestamp;
 use Pushery\Webhooks\Database\Concerns\UsesWebhookConnection;
 use Pushery\Webhooks\Database\Factories\WebhookServerDeliveryFactory;
 use Pushery\Webhooks\Enums\DeliveryStatus;
+use Pushery\Webhooks\Server\Models\Concerns\AssignsPublicUuid;
 
 /**
  * A single row in the standalone Server delivery log — one delivered message,
@@ -47,6 +47,8 @@ use Pushery\Webhooks\Enums\DeliveryStatus;
  */
 class WebhookServerDelivery extends Model
 {
+    use AssignsPublicUuid;
+
     /** @use HasFactory<WebhookServerDeliveryFactory> */
     use HasFactory;
 
@@ -95,20 +97,6 @@ class WebhookServerDelivery extends Model
             '<=',
             $this->boundTimestamp(Date::now()->subDays(Config::integer('webhooks.server.persistence.prune_after_days', 30))),
         );
-    }
-
-    #[Override]
-    protected static function booted(): void
-    {
-        // Guarantee the unique public id is always populated, whoever creates the
-        // row — the listener's upsert or a factory.
-        static::creating(static function (self $delivery): void {
-            $uuid = $delivery->getAttribute('uuid');
-
-            if (! is_string($uuid) || $uuid === '') {
-                $delivery->uuid = (string) Str::uuid7();
-            }
-        });
     }
 
     protected static function newFactory(): WebhookServerDeliveryFactory

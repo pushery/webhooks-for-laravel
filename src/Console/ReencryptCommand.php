@@ -15,6 +15,7 @@ use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Platform\Tenancy\OutboundTenants;
 use Pushery\Webhooks\Server\Data\WebhookDeliveryData;
 use Pushery\Webhooks\Server\Models\WebhookOutboxEntry;
+use Pushery\Webhooks\Support\ReadsSwitches;
 use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\Support\WebhookConnection;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -56,6 +57,8 @@ use Throwable;
 #[AsCommand(name: 'webhooks:reencrypt')]
 final class ReencryptCommand extends Command
 {
+    use ReadsSwitches;
+
     protected $signature = 'webhooks:reencrypt
         {--dry-run : Read every value and count what a run would encrypt again, without writing anything}';
 

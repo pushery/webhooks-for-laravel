@@ -362,7 +362,9 @@ return [
     | 'validate_payloads' is enabled; 'example' and 'description' document the
     | shape for the management UI and your public API reference. A type without a
     | schema, and every event while 'validate_payloads' is false, passes through
-    | unchecked; a mismatch throws Pushery\Webhooks\Exceptions\InvalidPayloadException.
+    | unchecked; a mismatch throws Pushery\Webhooks\Exceptions\InvalidPayloadException,
+    | and a schema that cannot be read throws Pushery\Webhooks\Exceptions\UnreadableEventSchema.
+    | webhooks:preflight finds the faults that show without a payload.
     |
     | After 'circuit_breaker.threshold' consecutive final failures an endpoint is
     | disabled automatically and a Pushery\Webhooks\Events\WebhookEndpointAutoDisabled

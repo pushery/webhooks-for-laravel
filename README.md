@@ -110,7 +110,7 @@ runs no migrations at all and needs no database.
 - Laravel 13+
 - PostgreSQL 13+ or MySQL 8.4+ — for the layers that persist, tested on PostgreSQL 18.7 and MySQL 8.4.13
 - A queue worker for outbound delivery
-- `livewire/livewire` and `pushery/wirekit` for the shipped UI screens
+- `livewire/livewire` and `pushery/wirekit` for the shipped UI screens, with Livewire 4.4.13 or newer recommended
 
 ## Security
 
