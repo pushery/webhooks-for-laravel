@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pushery\Webhooks\Client;
 
+use DateTimeImmutable;
 use Pushery\Webhooks\Client\Http\BodyDecoder;
 
 /**
@@ -13,6 +14,9 @@ use Pushery\Webhooks\Client\Http\BodyDecoder;
  * reads via $this->message — as distinct from `Pushery\Webhooks\Core\Signing\WebhookMessage`,
  * which models the exact bytes a signature is computed over. Every field is nullable
  * because an arbitrary producer need not follow any particular body convention.
+ *
+ * $createdAt counts seconds since the Unix epoch. It comes from the envelope's `created_at`, a
+ * number or an RFC 3339 text, and where that is missing from a `timestamp` text.
  *
  * $format says how the body was read, and a handler that acts on the payload should
  * consult it: an empty payload with {@see PayloadFormat::Unreadable} is a delivery whose
@@ -109,15 +113,46 @@ final readonly class InboundMessage
         $id = $payload['id'] ?? null;
         $type = $payload['type'] ?? null;
         $createdAt = $payload['created_at'] ?? null;
+        $timestamp = $payload['timestamp'] ?? null;
         $data = $payload['data'] ?? null;
 
         return new self(
             id: is_string($id) ? $id : (is_int($id) ? (string) $id : $webhookId),
             type: is_string($type) ? $type : null,
-            createdAt: is_int($createdAt) ? $createdAt : null,
+            createdAt: self::seconds($createdAt ?? (is_string($timestamp) ? $timestamp : null)),
             data: is_array($data) ? $data : $payload,
             payload: $payload,
             format: $format,
         );
+    }
+
+    /**
+     * The second a point in time names: an integer as it is, or an RFC 3339 text with a zone, its
+     * fraction dropped, and null for anything else, a date that does not exist included. A free-form
+     * parser would also read `tomorrow` or `+1 hour`, which would let a sender plant a moment. A
+     * numeric `timestamp` never gets here, because no unit is agreed for it.
+     *
+     * @param  mixed  $value  the member as the body of a foreign sender holds it, which can be anything JSON can write
+     */
+    private static function seconds(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        $shape = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/D';
+
+        if (! is_string($value) || preg_match($shape, $value, $parts) !== 1) {
+            return null;
+        }
+
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP', $parts[1].$parts[2]);
+
+        // PHP rolls 30 February over into March and only warns about it, so a warning refuses too.
+        if ($parsed !== false && DateTimeImmutable::getLastErrors() === false) {
+            return $parsed->getTimestamp();
+        }
+
+        return null;
     }
 }

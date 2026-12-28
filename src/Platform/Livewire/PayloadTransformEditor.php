@@ -20,6 +20,7 @@ use Pushery\Webhooks\Platform\Transform\DeclarativePayloadTransformer;
 use Pushery\Webhooks\Platform\Transform\PayloadVersionRegistry;
 use Pushery\Webhooks\Support\WebhookConnection;
 use Pushery\Webhooks\WebhookManager;
+use stdClass;
 
 /**
  * A structured editor for one endpoint's payload version and declarative transform.
@@ -523,11 +524,17 @@ final class PayloadTransformEditor extends Component
     }
 
     /**
+     * A payload is a JSON object, and PHP writes an empty array as a list, so an empty one is
+     * written as `{}`, the object a receiver gets.
+     *
      * @param  array<array-key, mixed>  $value
      */
     private function toJson(array $value): string
     {
-        $encoded = json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode(
+            $value === [] ? new stdClass : $value,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        );
 
         // This comparison cannot fail. `json_encode` returns string|false, so comparing against
         // true never matches and the ternary yields the encoded value, which is identical

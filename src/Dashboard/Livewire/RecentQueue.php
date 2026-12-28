@@ -7,7 +7,6 @@ namespace Pushery\Webhooks\Dashboard\Livewire;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\View as ViewFactory;
-use Livewire\Attributes\Computed;
 use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -41,13 +40,12 @@ final class RecentQueue extends Component
     public int $limit = 8;
 
     /**
-     * @return Collection<int, WebhookDelivery>
+     * The newest deliveries, for the view. Protected rather than public or computed, so a
+     * request cannot reach a row by name, whichever Livewire release runs.
+     *
+     * @var Collection<int, WebhookDelivery>
      */
-    #[Computed]
-    public function deliveries(): Collection
-    {
-        return $this->metricsFor('24h')->recentQueue($this->limit);
-    }
+    protected Collection $deliveries;
 
     public function placeholder(): View
     {
@@ -56,6 +54,8 @@ final class RecentQueue extends Component
 
     public function render(): View
     {
+        $this->deliveries = $this->metricsFor('24h')->recentQueue($this->limit);
+
         return ViewFactory::make('webhooks::dashboard.livewire.recent-queue');
     }
 }

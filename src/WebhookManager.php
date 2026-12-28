@@ -42,6 +42,7 @@ use Pushery\Webhooks\Exceptions\InvalidFeedCursor;
 use Pushery\Webhooks\Exceptions\InvalidPayloadException;
 use Pushery\Webhooks\Exceptions\SubscriptionNotListening;
 use Pushery\Webhooks\Exceptions\TestPingThrottled;
+use Pushery\Webhooks\Exceptions\UnreadableEventSchema;
 use Pushery\Webhooks\Models\WebhookDelivery;
 use Pushery\Webhooks\Models\WebhookSubscription;
 use Pushery\Webhooks\Platform\AsyncApi\AsyncApiGenerator;
@@ -65,6 +66,7 @@ use Pushery\Webhooks\Support\Timestamp;
 use Pushery\Webhooks\Support\WebhookConnection;
 use Pushery\Webhooks\Testing\FakedWebhook;
 use Pushery\Webhooks\Testing\WebhookFake;
+use stdClass;
 
 /**
  * The package's public entry point: register endpoints, fan an event out to every
@@ -567,6 +569,7 @@ final readonly class WebhookManager
      * @return Collection<int, WebhookDelivery>
      *
      * @throws InvalidPayloadException
+     * @throws UnreadableEventSchema when payload validation is on and the event type's schema cannot be read
      * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry, or a field of `$envelope` is not one an envelope can carry
      */
     public function dispatch(string $eventType, array $payload, ?Model $tenant = null, ?string $eventId = null, array $envelope = []): Collection
@@ -646,6 +649,7 @@ final readonly class WebhookManager
      * @param  array<string, bool|float|int|string>  $envelope
      *
      * @throws InvalidPayloadException when the payload fails its catalog schema
+     * @throws UnreadableEventSchema when payload validation is on and that schema cannot be read
      * @throws SubscriptionNotListening when the endpoint is inactive, or not subscribed
      * @throws InvalidArgumentException when `$eventId` is not one this dispatch can carry, or a field of `$envelope` is not one an envelope can carry
      */
@@ -986,9 +990,12 @@ final readonly class WebhookManager
      * request instead fails in production, because the package registers its console commands only
      * in the console, and it passes in tests, which run there.
      *
-     * The array encodes to a valid document as it is. An empty channel, operation or message map is
-     * an object rather than a list, so `json_encode()` and `response()->json()` write `{}` where
-     * AsyncAPI requires one. A null title stands for the application's name.
+     * The array encodes to a valid document as it is. A channel, operation or message map that PHP
+     * would encode as a list is a `stdClass` in it: an empty one, and one whose keys run `0`, `1`, …
+     * in that order, as events of those names make them. `json_encode()` and `response()->json()`
+     * therefore write an object where AsyncAPI requires one. The `data` of an empty example is a
+     * `stdClass` too, the empty object a delivery carries, and so is an object inside a catalog schema
+     * that PHP would write as a list. A null title stands for the application's name.
      *
      * @return array<string, mixed>
      */
@@ -1228,11 +1235,14 @@ final readonly class WebhookManager
      */
     private function dispatchCall(WebhookSubscription $subscription, WebhookDelivery $delivery, string $eventType, string $eventId, array $data, int $delaySeconds, bool $outboxed, array $fields): void
     {
+        // A payload with keys is written as a JSON object and a list as a JSON array. PHP cannot tell an empty
+        // list from an empty map and writes it as a list, so an event without data goes into the envelope as an
+        // empty object. An empty array further in stays as it is: nothing says which of the two was meant there.
         $envelope = [
             'id' => $eventId,
             'type' => $eventType,
             'created_at' => now()->toISOString(),
-            'data' => $data,
+            'data' => $data === [] ? new stdClass : $data,
         ] + $fields;
 
         // The message id is the event id, so the Standard Webhooks webhook-id header

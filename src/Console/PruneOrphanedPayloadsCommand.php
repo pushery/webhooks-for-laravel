@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Config;
 use Pushery\Webhooks\Support\LocalizedNumber;
 use Pushery\Webhooks\Support\PayloadReclaimer;
+use Pushery\Webhooks\Support\ReadsSwitches;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
@@ -46,6 +47,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 #[AsCommand(name: 'webhooks:prune-orphaned-payloads')]
 final class PruneOrphanedPayloadsCommand extends Command
 {
+    use ReadsSwitches;
+
     protected $signature = 'webhooks:prune-orphaned-payloads
         {--disk= : The Storage disk to sweep (defaults to the Server offload disk)}
         {--dry-run : Report what would be deleted without deleting anything}';

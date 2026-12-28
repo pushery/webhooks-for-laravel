@@ -15,6 +15,7 @@ use Pushery\Webhooks\Database\CollationAudit;
 use Pushery\Webhooks\Database\DatabaseRequirement;
 use Pushery\Webhooks\Database\OwnerKeyDeclaration;
 use Pushery\Webhooks\Server\Jobs\JobTimeoutBudget;
+use Pushery\Webhooks\Support\PayloadValidator;
 use Pushery\Webhooks\Support\Settings;
 use Pushery\Webhooks\Support\ShippedIcons;
 use Pushery\Webhooks\Support\WebhookConnection;
@@ -46,6 +47,9 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * renders, no check is red. The first symptom is a delivery that was refused, from a producer
  * that may not send it again.
  *
+ * With payload validation on, it also reads the schema of every event in the catalog. One the
+ * library cannot read otherwise fails at the first dispatch that reaches the fault.
+ *
  * @internal
  */
 #[AsCommand(name: 'webhooks:preflight')]
@@ -54,9 +58,9 @@ final class PreflightCommand extends Command
     protected $signature = 'webhooks:preflight
         {--connection= : The database connection to check (defaults to the one the package stores its tables on: webhooks.database.connection, else the application default)}';
 
-    protected $description = 'Check that the database the persistent layers store their tables in is supported, that the schema agrees with the configuration, and that every inbound client config can verify a delivery.';
+    protected $description = 'Check that the database the persistent layers store their tables in is supported, that the schema agrees with the configuration, that every inbound client config can verify a delivery, and that the schema library loads every catalog schema a payload is checked against.';
 
-    public function handle(Router $router): int
+    public function handle(Router $router, Settings $settings, PayloadValidator $payloads): int
     {
         $option = $this->option('connection');
 
@@ -156,6 +160,33 @@ final class PreflightCommand extends Command
             // header the producer may never send.
             foreach ([...WebhookConfig::replayBoundaryAdvisories(), ...WebhookConfig::signingKeyAdvisories()] as $message) {
                 $this->components->warn(OutputFormatter::escape($message));
+            }
+        }
+
+        // Only while a payload is checked against these schemas. Otherwise an unreadable one stops no
+        // dispatch, and failing over it would fail over configuration that nothing reads.
+        if (Config::boolean('webhooks.platform.enabled', true) && $settings->validatePayloads()) {
+            $unreadable = false;
+
+            foreach ($settings->eventTypes() as $type) {
+                $part = $payloads->unreadablePart($type);
+
+                if ($part === null) {
+                    continue;
+                }
+
+                $unreadable = true;
+
+                $this->components->error(OutputFormatter::escape(sprintf(
+                    'The catalog schema of [%s] cannot be read %s: %s',
+                    $type,
+                    $part['at'] === '' ? 'at its top level' : 'at '.$part['at'],
+                    $part['reason'],
+                )));
+            }
+
+            if ($unreadable) {
+                return self::FAILURE;
             }
         }
 

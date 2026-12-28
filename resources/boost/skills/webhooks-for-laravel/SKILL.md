@@ -395,8 +395,9 @@ Seven more are for the application to run when it needs them:
 
 - `webhooks:preflight` checks that the database the persistent layers use is
   supported, that the schema agrees with the configuration, and, with the Client
-  layer on, that every inbound client config can verify a delivery. It exits
-  non-zero when a check fails, so a deploy script can stop on it.
+  layer on, that every inbound client config can verify a delivery. With
+  `platform.validate_payloads` on it also reads every schema of the event
+  catalog. It exits non-zero when a check fails, so a deploy script can stop on it.
 - `webhooks:ed25519-keygen` prints an Ed25519 keypair for asymmetric signing
   (`v1a`). The secret key stays with the sender; receivers hold only the public key.
 - `webhooks:egress-ips` prints `core.egress.published_ips`, the addresses your

@@ -13,6 +13,7 @@ use Pushery\Webhooks\Dashboard\DashboardScope;
 use Pushery\Webhooks\Dashboard\Livewire\Concerns\InteractsWithDashboard;
 use Pushery\Webhooks\Dashboard\PayloadVisibility;
 use Pushery\Webhooks\Models\WebhookDelivery;
+use stdClass;
 
 /**
  * The slide-in detail drawer for one delivery: payload, the attempt count and a
@@ -23,13 +24,14 @@ use Pushery\Webhooks\Models\WebhookDelivery;
  * failed and reading whose order it was are different permission levels. See
  * {@see PayloadVisibility}.
  *
- * Everything below the id is a computed property, and deliberately so: Livewire
- * serializes public properties into its snapshot but not computed ones, so neither the
- * delivery nor its body ever travels to the browser. Promoting any of them to a public
- * property for convenience would put the payload back on the wire and turn the
- * view-level gate into decoration.
+ * The delivery is held in a protected property that {@see self::render()} fills, and the body
+ * shown is a computed property. Livewire serializes public properties into its snapshot and
+ * neither of these, so neither the delivery nor its body ever travels to the browser. A
+ * request cannot reach the delivery by name either, whichever Livewire release runs.
+ * Promoting one of them to a public property for convenience would put the payload back on
+ * the wire and turn the view-level gate into decoration, and a computed property that returns
+ * the delivery would let a request read it again.
  *
- * @property-read WebhookDelivery|null $delivery
  * @property-read string $payloadMode
  * @property-read string|null $payloadNotice
  * @property-read string|null $payloadJson
@@ -40,25 +42,27 @@ final class DeliveryDetailDrawer extends Component
 
     public ?string $deliveryId = null;
 
+    /**
+     * The open delivery, for the view. Protected, so a request can neither read nor set it.
+     */
+    protected ?WebhookDelivery $delivery = null;
+
     #[On('show-delivery')]
     public function show(string $deliveryId): void
     {
         $this->deliveryId = $deliveryId;
-        unset($this->delivery);
     }
 
     public function close(): void
     {
         $this->deliveryId = null;
-        unset($this->delivery);
     }
 
     /**
      * The selected delivery for the acting tenant, or null when nothing is open, the id
      * belongs to another tenant or the id cannot name a delivery at all.
      */
-    #[Computed]
-    public function delivery(): ?WebhookDelivery
+    private function selectedDelivery(): ?WebhookDelivery
     {
         $deliveryId = $this->deliveryId;
 
@@ -130,7 +134,7 @@ final class DeliveryDetailDrawer extends Component
     {
         $delivery = $this->delivery;
 
-        if ($delivery === null || $delivery->payload_disk === null) {
+        if (! $delivery instanceof WebhookDelivery || $delivery->payload_disk === null) {
             return null;
         }
 
@@ -158,24 +162,30 @@ final class DeliveryDetailDrawer extends Component
     /**
      * The body as it should be rendered, or null when nothing is open or the mode hides it.
      *
-     * Computed on purpose, like {@see self::delivery()}, and that is load-bearing rather than
-     * stylistic: a computed property is not serialized into Livewire's snapshot, so a body the
-     * user may not see never travels to the browser at all. Were this a public property, the
-     * full payload would ride along with every request and the check in the view would be a
-     * curtain rather than a boundary.
+     * Computed on purpose, and that is load-bearing rather than stylistic: a computed property
+     * is not serialized into Livewire's snapshot, so a body the user may not see never travels
+     * to the browser at all. Were this a public property, the full payload would ride along
+     * with every request and the check in the view would be a curtain rather than a boundary.
      */
     #[Computed]
     public function payloadJson(): ?string
     {
         $delivery = $this->delivery;
 
-        if ($delivery === null || $this->payloadMode === PayloadVisibility::MODE_HIDDEN) {
+        if (! $delivery instanceof WebhookDelivery || $this->payloadMode === PayloadVisibility::MODE_HIDDEN) {
             return null;
         }
 
         $payload = $this->payloadMode === PayloadVisibility::MODE_FULL
             ? $delivery->payload
             : PayloadVisibility::redact($delivery->payload);
+
+        // A payload is a JSON object, and PHP writes an empty array as a list, so an event without
+        // data is written as `{}`, the object a receiver gets. Only the outermost level changes: an
+        // empty list further inside a payload is data and stays `[]`.
+        if ($payload === []) {
+            $payload = new stdClass;
+        }
 
         $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 
@@ -188,6 +198,8 @@ final class DeliveryDetailDrawer extends Component
 
     public function render(): View
     {
+        $this->delivery = $this->selectedDelivery();
+
         return ViewFactory::make('webhooks::dashboard.livewire.delivery-detail-drawer');
     }
 }

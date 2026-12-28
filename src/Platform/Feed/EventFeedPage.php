@@ -7,6 +7,7 @@ namespace Pushery\Webhooks\Platform\Feed;
 use JsonSerializable;
 use Override;
 use Pushery\Webhooks\WebhookManager;
+use stdClass;
 
 /**
  * One page of an endpoint's event feed, as {@see WebhookManager::feed()} returns it.
@@ -15,6 +16,9 @@ use Pushery\Webhooks\WebhookManager;
  * `data`, then the fields the event's dispatch added to its envelope. Pass `$nextCursor` as the `after` of the next call to read on. With nothing left to read,
  * `$hasMore` is false and the cursor stays where the reader stands, so the next call picks up
  * whatever was sent since.
+ *
+ * In PHP, `$events` and `toArray()` hold the `data` of an event without any as an empty array.
+ * The page written as JSON holds it as the empty object `{}`, as the delivery does.
  */
 final readonly class EventFeedPage implements JsonSerializable
 {
@@ -49,11 +53,20 @@ final readonly class EventFeedPage implements JsonSerializable
     }
 
     /**
-     * @return array{data: list<array{id: string, type: string, created_at: string, data: array<array-key, mixed>, ...<string, bool|float|int|string>}>, meta: array{next_cursor: string|null, has_more: bool}}
+     * What `toArray()` holds, except that the `data` of an event without any is an empty object,
+     * so that JSON does not write it as a list.
+     *
+     * @return array{data: list<array{id: string, type: string, created_at: string, data: array<array-key, mixed>|stdClass, ...<string, bool|float|int|string>}>, meta: array{next_cursor: string|null, has_more: bool}}
      */
     #[Override]
     public function jsonSerialize(): array
     {
-        return $this->toArray();
+        $page = $this->toArray();
+        $page['data'] = array_map(
+            static fn (array $event): array => $event['data'] === [] ? array_replace($event, ['data' => new stdClass]) : $event,
+            $page['data'],
+        );
+
+        return $page;
     }
 }

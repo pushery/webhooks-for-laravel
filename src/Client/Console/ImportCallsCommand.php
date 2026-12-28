@@ -23,6 +23,7 @@ use Pushery\Webhooks\Core\Payload\PayloadSanitizer;
 use Pushery\Webhooks\Database\Dialect\Dialect;
 use Pushery\Webhooks\Database\Dialect\Sql\ImportInsert;
 use Pushery\Webhooks\Support\DeterministicUuid;
+use Pushery\Webhooks\Support\ReadsSwitches;
 use Pushery\Webhooks\Support\TableLookup;
 use Pushery\Webhooks\Support\Timestamp;
 use Pushery\Webhooks\Support\WebhookConnection;
@@ -68,6 +69,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 #[AsCommand(name: 'webhooks:import-calls')]
 final class ImportCallsCommand extends Command
 {
+    use ReadsSwitches;
+
     /**
      * The fixed namespace the deterministic import ids are derived under. It must never change:
      * a new value would re-derive every id and a re-run would duplicate an already-imported backlog.
